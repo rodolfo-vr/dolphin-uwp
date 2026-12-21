@@ -17,6 +17,8 @@ extern const Info<int> UWP_STATE_SLOT;
 extern const Info<std::string> UWP_FAVORITES;
 // Locations of folders that Dolphin keeps in its user folder, which the app can move.
 extern const Info<std::string> UWP_GC_PATH;
+// Watches User/remote.txt for a game to start (a path) or "stop". For automated tests.
+extern const Info<bool> UWP_REMOTE_CONTROL;
 extern const Info<std::string> UWP_CONTROLLER_PROFILES_PATH;
 extern const Info<std::string> UWP_GAME_SETTINGS_PATH;
 extern const Info<std::string> UWP_CACHE_PATH;

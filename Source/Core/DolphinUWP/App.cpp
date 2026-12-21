@@ -72,6 +72,7 @@
 #include "DolphinUWP/SettingsPages.h"
 #include "DolphinUWP/SystemPrompts.h"
 #include "DolphinUWP/Translation.h"
+#include "DolphinUWP/UWPSettings.h"
 #include "InputCommon/ControllerInterface/ControllerInterface.h"
 #include "InputCommon/ControllerInterface/UWP/UWP.h"
 #include "UICommon/GameFile.h"
@@ -466,6 +467,7 @@ private:
       AssignGamepads();
       m_mapping_host.Tick();
 
+      PollRemoteControl();
       UpdateDisplayRequest();
       if (m_session.IsActive())
       {
@@ -546,6 +548,29 @@ private:
     m_renderer.BeginFrame(delta);
     m_frontend_host.DrawFrame(input, GetControllerStatus(), GetControllerBattery());
     m_renderer.EndFrame();
+  }
+
+  void PollRemoteControl()
+  {
+    const auto now = std::chrono::steady_clock::now();
+    if (now < m_next_remote_check || !Config::Get(Config::UWP_REMOTE_CONTROL))
+      return;
+    m_next_remote_check = now + std::chrono::milliseconds(500);
+
+    const std::string path = File::GetUserPath(D_USER_IDX) + "remote.txt";
+    std::string command;
+    if (!File::Exists(path) || !File::ReadFileToString(path, command))
+      return;
+    File::Delete(path);
+    command = std::string(StripWhitespace(command));
+    if (command.empty())
+      return;
+
+    NOTICE_LOG_FMT(COMMON, "Remote control: {}", command);
+    if (m_session.IsActive())
+      m_session.RequestStop();
+    if (command != "stop")
+      m_pending_boot_path = command;
   }
 
   void UpdateGame()
@@ -1277,6 +1302,7 @@ private:
   bool m_apply_default_mappings = false;
   std::array<bool, 4> m_gamepad_connected{};
   std::chrono::steady_clock::time_point m_next_gamepad_check{};
+  std::chrono::steady_clock::time_point m_next_remote_check{};
   std::optional<Config::ConfigChangedCallbackID> m_storage_paths_callback;
   bool m_dolphin_initialized = false;
   bool m_shell_initialized = false;

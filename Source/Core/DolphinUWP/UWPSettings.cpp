@@ -12,6 +12,7 @@ const Info<bool> UWP_ANIMATE_LAUNCHES{{System::Main, "UWP", "AnimateLaunches"}, 
 const Info<int> UWP_STATE_SLOT{{System::Main, "UWP", "StateSlot"}, 1};
 const Info<std::string> UWP_FAVORITES{{System::Main, "UWP", "Favorites"}, ""};
 const Info<std::string> UWP_GC_PATH{{System::Main, "UWP", "GCPath"}, ""};
+const Info<bool> UWP_REMOTE_CONTROL{{System::Main, "UWP", "RemoteControl"}, false};
 const Info<std::string> UWP_CONTROLLER_PROFILES_PATH{
     {System::Main, "UWP", "ControllerProfilesPath"}, ""};
 const Info<std::string> UWP_GAME_SETTINGS_PATH{{System::Main, "UWP", "GameSettingsPath"}, ""};
