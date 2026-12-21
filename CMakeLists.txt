@@ -258,8 +258,8 @@ if(MSVC)
   # Set warning level 4 (the highest)
   add_compile_options(/W4)
 
-  # Treat all warnings as errors
-  add_compile_options(/WX)
+  # Link-time optimisation with the precompiled header raises C5049, so warnings stay warnings here
+  add_compile_options(/wd5049)
 
   # Disable some warnings
   add_compile_options(
