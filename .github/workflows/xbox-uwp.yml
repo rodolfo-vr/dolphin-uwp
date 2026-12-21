@@ -1,0 +1,47 @@
+name: Xbox UWP build (One S)
+
+on:
+  push:
+    branches: [xbox-one-s, "xbox-one-s-*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  uwp:
+    runs-on: windows-2022
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v5
+      - name: Submodules (without Qt and desktop FFmpeg)
+        shell: pwsh
+        run: |
+          $skip = 'Externals/Qt','Externals/FFmpeg-bin','Externals/gtest','Externals/libadrenotools'
+          $paths = git config -f .gitmodules --get-regexp path | ForEach-Object { ($_ -split ' ')[1] } | Where-Object { $skip -notcontains $_ }
+          git submodule update --init --recursive --depth 1 --jobs 8 -- $paths
+      - name: Configure
+        shell: pwsh
+        run: |
+          $env:VCPKG_ROOT = $env:VCPKG_INSTALLATION_ROOT
+          "VCPKG_ROOT=$env:VCPKG_INSTALLATION_ROOT" >> $env:GITHUB_ENV
+          cmake --preset visualstudio-release-uwp-x64 -DENABLE_LTO=ON
+      - name: Build
+        shell: pwsh
+        run: |
+          cmake --build --preset visualstudio-build-release-uwp-x64 -- -m -v:minimal -p:GenerateAppxPackageOnBuild=true -p:AppxPackageSigningEnabled=false -p:AppxBundle=Never "-p:AppxPackageDir=$env:GITHUB_WORKSPACE\pkg\"
+      - name: Collect outputs
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          Get-ChildItem -Recurse pkg,build/uwp/x64 -Include *.msix,*.appx,DolphinUWP.pdb,DolphinUWP.exe,AppxManifest.xml,CMakeError.log -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -notmatch "arm|x86\\|vcpkg_installed" } |
+            ForEach-Object { Copy-Item $_.FullName -Destination ("out/" + $_.Directory.Name + "__" + $_.Name) -Force }
+          Get-ChildItem out | Format-Table Name, Length
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dolphin-uwp-x64-${{ github.sha }}
+          path: out/
+          retention-days: 30

@@ -6,15 +6,15 @@
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
   IgnorableNamespaces="uap mp rescap">
   <Identity
-    Name="DolphinEmulator.DolphinUWP"
-    Publisher="CN=Dolphin Emulator Project"
+    Name="RvR.DolphinOneS"
+    Publisher="CN=RvR Games Dev"
     Version="1.2.0.2" />
   <mp:PhoneIdentity
-    PhoneProductId="6afd83e2-8b3b-4032-b819-193edeea971b"
+    PhoneProductId="6afd83e2-8b3b-4032-b819-193edeea971c"
     PhonePublisherId="00000000-0000-0000-0000-000000000000" />
   <Properties>
-    <DisplayName>Dolphin</DisplayName>
-    <PublisherDisplayName>Dolphin Emulator Project</PublisherDisplayName>
+    <DisplayName>Dolphin One S</DisplayName>
+    <PublisherDisplayName>RvR Games Dev</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
   <Dependencies>
@@ -36,17 +36,17 @@
       Executable="$targetnametoken$.exe"
       EntryPoint="DolphinUWP.App">
       <uap:VisualElements
-        DisplayName="Dolphin"
+        DisplayName="Dolphin One S"
         Description="GameCube and Wii emulator"
         Square150x150Logo="Assets\Square150x150Logo.png"
         Square44x44Logo="Assets\Square44x44Logo.png"
         BackgroundColor="#1B1D23">
-        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" ShortName="Dolphin" />
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" ShortName="Dolphin One S" />
         <uap:SplashScreen Image="Assets\SplashScreen.png" BackgroundColor="#1B1D23" />
       </uap:VisualElements>
       <Extensions>
         <uap:Extension Category="windows.protocol">
-          <uap:Protocol Name="dolphin">
+          <uap:Protocol Name="dolphin-ones">
             <uap:DisplayName>Dolphin</uap:DisplayName>
           </uap:Protocol>
         </uap:Extension>
