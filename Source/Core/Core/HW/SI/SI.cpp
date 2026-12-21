@@ -4,6 +4,7 @@
 #include "Core/HW/SI/SI.h"
 
 #include <array>
+#include <chrono>
 #include <cstring>
 #include <memory>
 
@@ -18,6 +19,7 @@
 #include "Common/CommonTypes.h"
 #include "Common/Logging/Log.h"
 #include "Common/Swap.h"
+#include "Common/XboxPerf.h"
 #include "Core/Config/MainSettings.h"
 #include "Core/ConfigManager.h"
 #include "Core/CoreTiming.h"
@@ -523,7 +525,18 @@ void SerialInterfaceManager::UpdateDevices()
   // Update inputs at the rate of SI
   // Typically 120hz but is variable
   g_controller_interface.SetCurrentInputChannel(ciface::InputChannel::SerialInterface);
-  g_controller_interface.UpdateInput();
+  // Reading the controllers goes through WinRT and is slow on the Xbox. Some games poll far more
+  // often than the controllers deliver new values.
+  static std::chrono::steady_clock::time_point s_last_update{};
+  const int poll_rate = Config::Get(Config::MAIN_XBOX_INPUT_POLL_RATE);
+  const auto now = std::chrono::steady_clock::now();
+  if (poll_rate <= 0 || now - s_last_update >= std::chrono::microseconds(1000000 / poll_rate))
+  {
+    s_last_update = now;
+    const Common::XboxPerf::ScopedTimer timer(Common::XboxPerf::g_counters.input_updates,
+                                              Common::XboxPerf::g_counters.input_us);
+    g_controller_interface.UpdateInput();
+  }
 
   // Update channels and set the status bit if there's new data
   for (u32 i = 0; i != MAX_SI_CHANNELS; ++i)

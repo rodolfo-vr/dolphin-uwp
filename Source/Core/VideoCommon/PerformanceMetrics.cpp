@@ -61,10 +61,11 @@ void PerformanceMetrics::WritePerfLog()
     return;
 
   const auto& counters = Common::XboxPerf::g_counters;
-  const std::array<u64, 9> current{
+  const std::array<u64, 11> current{
       counters.draw_calls,    counters.efb_peeks,        counters.command_lists,
       counters.readback_waits, counters.readback_wait_us, counters.fence_waits,
       counters.fence_wait_us, counters.pipelines,        counters.pipeline_us,
+      counters.input_updates, counters.input_us,
   };
   const u64 frames = m_frame_count.load(std::memory_order_relaxed);
 
@@ -72,21 +73,22 @@ void PerformanceMetrics::WritePerfLog()
   {
     File::OpenFStream(m_perf_log, File::GetUserPath(D_LOGS_IDX) + "xbox_perf.csv", std::ios::app);
     m_perf_log << "game,seconds,fps,speed,max_speed,draws,efb_peeks,command_lists,readbacks,"
-                  "readback_ms,fence_waits,fence_ms,pipelines,pipeline_ms,gpu_mb,gpu_budget_mb\n";
+                  "readback_ms,fence_waits,fence_ms,pipelines,pipeline_ms,input_updates,input_ms,gpu_mb,gpu_budget_mb\n";
     m_perf_log_start = now;
   }
   else
   {
     const double elapsed = DT_s(now - m_perf_log_last).count();
-    std::array<u64, 9> delta;
+    std::array<u64, 11> delta;
     for (size_t i = 0; i < delta.size(); ++i)
       delta[i] = current[i] - m_perf_log_previous[i];
     m_perf_log << fmt::format(
-        "{},{:.1f},{:.2f},{:.3f},{:.3f},{},{},{},{},{:.1f},{},{:.1f},{},{:.1f},{},{}\n",
+        "{},{:.1f},{:.2f},{:.3f},{:.3f},{},{},{},{},{:.1f},{},{:.1f},{},{:.1f},{},{:.1f},{},{}\n",
         SConfig::GetInstance().GetGameID(), DT_s(now - m_perf_log_start).count(),
         (frames - m_perf_log_previous_frames) / elapsed, GetSpeed(), GetMaxSpeed(), delta[0],
         delta[1], delta[2], delta[3], delta[4] / 1000.0, delta[5], delta[6] / 1000.0, delta[7],
-        delta[8] / 1000.0, counters.gpu_memory_used.load(), counters.gpu_memory_budget.load());
+        delta[8] / 1000.0, delta[9], delta[10] / 1000.0,
+        counters.gpu_memory_used.load(), counters.gpu_memory_budget.load());
     m_perf_log.flush();
   }
   m_perf_log_previous = current;

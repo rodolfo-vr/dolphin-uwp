@@ -4,6 +4,7 @@
 #include "InputCommon/ControllerInterface/WGInput/WGInput.h"
 
 #include <array>
+#include <chrono>
 #include <map>
 #include <string_view>
 #include <utility>
@@ -526,9 +527,14 @@ private:
       }
     }
 
-    // IGameControllerBatteryInfo:
-    if (!UpdateBatteryLevel())
-      DEBUG_LOG_FMT(CONTROLLERINTERFACE, "WGInput: UpdateBatteryLevel failed.");
+    // IGameControllerBatteryInfo, a slow query that must not run at every poll of the game:
+    const auto now = std::chrono::steady_clock::now();
+    if (now >= m_next_battery_update)
+    {
+      m_next_battery_update = now + std::chrono::seconds(30);
+      if (!UpdateBatteryLevel())
+        DEBUG_LOG_FMT(CONTROLLERINTERFACE, "WGInput: UpdateBatteryLevel failed.");
+    }
 
     return Core::DeviceRemoval::Keep;
   }
@@ -605,6 +611,7 @@ private:
   WGI::GamepadVibration m_state_out{};
 
   ControlState m_battery_level = 0;
+  std::chrono::steady_clock::time_point m_next_battery_update{};
 };
 
 enum class AddRemoveEventType

@@ -23,6 +23,8 @@ struct Counters
   std::atomic<u64> fence_wait_us{};
   std::atomic<u64> pipelines{};
   std::atomic<u64> pipeline_us{};
+  std::atomic<u64> input_updates{};
+  std::atomic<u64> input_us{};
   // Gauges, in MiB
   std::atomic<u64> gpu_memory_used{};
   std::atomic<u64> gpu_memory_budget{};

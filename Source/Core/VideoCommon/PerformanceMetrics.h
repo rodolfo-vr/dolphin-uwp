@@ -86,7 +86,7 @@ private:
   std::ofstream m_perf_log;
   TimePoint m_perf_log_start{};
   TimePoint m_perf_log_last{};
-  std::array<u64, 9> m_perf_log_previous{};
+  std::array<u64, 11> m_perf_log_previous{};
   std::atomic<u64> m_frame_count{};
   u64 m_perf_log_previous_frames = 0;
 

@@ -124,6 +124,7 @@ extern const Info<int> MAIN_BB_DUMP_PORT;
 extern const Info<bool> MAIN_SYNC_GPU;
 extern const Info<int> MAIN_XBOX_THREAD_PLACEMENT;
 extern const Info<bool> MAIN_XBOX_PERF_LOG;
+extern const Info<int> MAIN_XBOX_INPUT_POLL_RATE;
 extern const Info<int> MAIN_SYNC_GPU_MAX_DISTANCE;
 extern const Info<int> MAIN_SYNC_GPU_MIN_DISTANCE;
 extern const Info<float> MAIN_SYNC_GPU_OVERCLOCK;

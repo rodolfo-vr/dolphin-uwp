@@ -31,7 +31,7 @@ jobs:
       - name: Build
         shell: pwsh
         run: |
-          cmake --build --preset visualstudio-build-release-uwp-x64 -- -m -v:minimal -p:GenerateAppxPackageOnBuild=true -p:AppxPackageSigningEnabled=false -p:AppxBundle=Never "-p:AppxPackageDir=$env:GITHUB_WORKSPACE\pkg\"
+          cmake --build --preset visualstudio-build-release-uwp-x64 -- -m "-v:minimal" "-p:GenerateAppxPackageOnBuild=true" "-p:AppxPackageSigningEnabled=false" "-p:AppxBundle=Never" "-p:AppxPackageDir=$env:GITHUB_WORKSPACE\pkg\"
       - name: Collect outputs
         if: always()
         shell: pwsh
