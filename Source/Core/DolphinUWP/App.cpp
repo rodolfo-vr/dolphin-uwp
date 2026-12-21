@@ -55,6 +55,7 @@
 #include "Core/ConfigManager.h"
 #include "Core/Core.h"
 #include "Core/Movie.h"
+#include "Core/State.h"
 #include "Core/System.h"
 #include "DolphinUWP/CrashHandler.h"
 #include "DolphinUWP/DisplayMetrics.h"
@@ -567,6 +568,18 @@ private:
       return;
 
     NOTICE_LOG_FMT(COMMON, "Remote control: {}", command);
+    if (command.starts_with("save ") || command.starts_with("load "))
+    {
+      // Savestates let a test measure every setting at the same spot.
+      if (!m_session.IsActive())
+        return;
+      auto& system = Core::System::GetInstance();
+      if (command.starts_with("save "))
+        State::SaveAs(system, command.substr(5));
+      else
+        State::LoadAs(system, command.substr(5));
+      return;
+    }
     if (m_session.IsActive())
       m_session.RequestStop();
     if (command != "stop")
