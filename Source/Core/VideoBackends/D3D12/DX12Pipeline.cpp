@@ -5,6 +5,7 @@
 
 #include "Common/Assert.h"
 #include "Common/MsgHandler.h"
+#include "Common/XboxPerf.h"
 
 #include "VideoBackends/D3D12/Common.h"
 #include "VideoBackends/D3D12/DX12Context.h"
@@ -221,7 +222,12 @@ std::unique_ptr<DXPipeline> DXPipeline::Create(const AbstractPipelineConfig& con
   desc.CachedPSO.CachedBlobSizeInBytes = cache_data_size;
 
   ID3D12PipelineState* pso;
-  HRESULT hr = g_dx_context->GetDevice()->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&pso));
+  HRESULT hr;
+  {
+    const Common::XboxPerf::ScopedTimer timer(Common::XboxPerf::g_counters.pipelines,
+                                              Common::XboxPerf::g_counters.pipeline_us);
+    hr = g_dx_context->GetDevice()->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&pso));
+  }
   if (FAILED(hr))
   {
     WARN_LOG_FMT(VIDEO, "CreateGraphicsPipelineState() {}failed: {}",

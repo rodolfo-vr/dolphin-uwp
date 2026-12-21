@@ -150,6 +150,7 @@ add_library(common
   SymbolDB.cpp
   SymbolDB.h
   Thread.cpp
+  XboxPerf.h
   Thread.h
   Timer.cpp
   Timer.h
@@ -252,6 +253,8 @@ elseif(WINDOWS_STORE)
     UWP/RootCertificates.h
     UWP/SystemLibrary.cpp
     UWP/SystemLibrary.h
+    UWP/ThreadPlacement.cpp
+    UWP/ThreadPlacement.h
   )
 elseif(WIN32)
   target_sources(common PRIVATE

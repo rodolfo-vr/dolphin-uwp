@@ -10,6 +10,8 @@
 #include "Common/Assert.h"
 #include "Common/MsgHandler.h"
 
+#include "Core/Config/GraphicsSettings.h"
+
 #include "VideoBackends/D3D12/DX12Context.h"
 
 namespace DX12
@@ -31,7 +33,13 @@ StreamBuffer::~StreamBuffer()
 
 bool StreamBuffer::AllocateBuffer(u32 size)
 {
-  static const D3D12_HEAP_PROPERTIES heap_properties = {D3D12_HEAP_TYPE_UPLOAD};
+  D3D12_HEAP_PROPERTIES heap_properties = {D3D12_HEAP_TYPE_UPLOAD};
+  if (Config::Get(Config::GFX_HACK_XBOX_UPLOAD_HEAP) == 1)
+  {
+    heap_properties.Type = D3D12_HEAP_TYPE_CUSTOM;
+    heap_properties.CPUPageProperty = D3D12_CPU_PAGE_PROPERTY_WRITE_BACK;
+    heap_properties.MemoryPoolPreference = D3D12_MEMORY_POOL_L0;
+  }
   const D3D12_RESOURCE_DESC resource_desc = {D3D12_RESOURCE_DIMENSION_BUFFER,
                                              0,
                                              size,

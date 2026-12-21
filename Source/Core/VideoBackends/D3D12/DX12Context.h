@@ -4,6 +4,7 @@
 #pragma once
 
 #include <array>
+#include <dxgi1_4.h>
 #include <memory>
 
 #include "Common/CommonTypes.h"
@@ -163,9 +164,12 @@ private:
   bool CreateTextureUploadBuffer();
   bool CreateCommandLists();
   void MoveToNextCommandList();
+  void UpdateMemoryUsage();
   void DestroyPendingResources(CommandListResources& cmdlist);
 
   ComPtr<IDXGIFactory> m_dxgi_factory;
+  ComPtr<IDXGIAdapter3> m_memory_adapter;
+  u32 m_memory_usage_countdown = 0;
   ComPtr<ID3D12Debug> m_debug_interface;
   ComPtr<ID3D12Device> m_device;
   ComPtr<ID3D12CommandQueue> m_command_queue;

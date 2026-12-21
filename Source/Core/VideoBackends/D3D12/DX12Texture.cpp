@@ -6,6 +6,7 @@
 #include "Common/Align.h"
 #include "Common/Assert.h"
 #include "Common/StringUtil.h"
+#include "Common/XboxPerf.h"
 
 #include "VideoBackends/D3D12/Common.h"
 #include "VideoBackends/D3D12/D3D12Gfx.h"
@@ -775,6 +776,8 @@ void DXStagingTexture::Flush()
     return;
 
   m_needs_flush = false;
+  const Common::XboxPerf::ScopedTimer timer(Common::XboxPerf::g_counters.readback_waits,
+                                            Common::XboxPerf::g_counters.readback_wait_us);
 
   // If the completed fence is the same as the current command buffer fence, we need to execute
   // the current list and wait for it to complete. This is the slowest path. Otherwise, if the

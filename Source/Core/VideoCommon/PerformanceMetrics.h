@@ -3,8 +3,10 @@
 
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <deque>
+#include <fstream>
 
 #include "Common/CommonTypes.h"
 #include "Common/HookableEvent.h"
@@ -49,6 +51,8 @@ public:
   void DrawImGuiStats(const float backbuffer_scale);
 
 private:
+  void WritePerfLog();
+
   struct FrameBufferSize
   {
     FrameBufferSize() : width(0), height(0) {}
@@ -77,6 +81,14 @@ private:
 
   std::deque<PerfSample> m_samples;
   DT m_time_sleeping{};
+
+  // Performance log, one line per second. Only used by CountVBlank.
+  std::ofstream m_perf_log;
+  TimePoint m_perf_log_start{};
+  TimePoint m_perf_log_last{};
+  std::array<u64, 9> m_perf_log_previous{};
+  std::atomic<u64> m_frame_count{};
+  u64 m_perf_log_previous_frames = 0;
 
   Common::EventHook m_state_change_hook;
 };

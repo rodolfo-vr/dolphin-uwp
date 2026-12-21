@@ -7,6 +7,7 @@
 #include <memory>
 
 #include "Common/MsgHandler.h"
+#include "Common/XboxPerf.h"
 
 #include "Core/ConfigManager.h"
 #include "Core/System.h"
@@ -37,6 +38,7 @@ u32 HardwareEFBInterface::PeekColorInternal(u16 x, u16 y)
 {
   u32 color = AsyncRequests::GetInstance()->PushBlockingEvent([&] {
     INCSTAT(g_stats.this_frame.num_efb_peeks);
+    Common::XboxPerf::Add(Common::XboxPerf::g_counters.efb_peeks);
     return g_framebuffer_manager->PeekEFBColor(x, y);
   });
 
@@ -92,6 +94,7 @@ u32 HardwareEFBInterface::PeekDepthInternal(u16 x, u16 y)
 {
   float depth = AsyncRequests::GetInstance()->PushBlockingEvent([&] {
     INCSTAT(g_stats.this_frame.num_efb_peeks);
+    Common::XboxPerf::Add(Common::XboxPerf::g_counters.efb_peeks);
     return g_framebuffer_manager->PeekEFBDepth(x, y);
   });
 

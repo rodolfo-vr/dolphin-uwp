@@ -12,6 +12,12 @@
 #include "Common/Assert.h"
 #include "Common/DynamicLibrary.h"
 #include "Common/StringUtil.h"
+#include "Common/XboxPerf.h"
+#ifdef _M_X86_64
+#include <emmintrin.h>
+#endif
+
+#include "Core/Config/GraphicsSettings.h"
 
 #include "VideoBackends/D3D12/Common.h"
 #include "VideoBackends/D3D12/D3D12StreamBuffer.h"
@@ -205,6 +211,9 @@ bool DXContext::CreateDevice(u32 adapter_index, bool enable_debug_layer)
       enable_debug_layer = false;
     }
   }
+
+  if (adapter)
+    adapter.As(&m_memory_adapter);
 
   // Create the actual device.
   hr = s_d3d12_create_device(adapter.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&m_device));
@@ -536,6 +545,12 @@ void DXContext::ExecuteCommandList(bool wait_for_completion)
   HRESULT hr = res.command_list->Close();
   ASSERT_MSG(VIDEO, SUCCEEDED(hr), "Failed to close command list: {}", DX12HRWrap(hr));
   const std::array<ID3D12CommandList*, 1> execute_lists{res.command_list.Get()};
+  Common::XboxPerf::Add(Common::XboxPerf::g_counters.command_lists);
+#ifdef _M_X86_64
+  if (Config::Get(Config::GFX_HACK_XBOX_UPLOAD_FENCE))
+    _mm_sfence();
+#endif
+  UpdateMemoryUsage();
   m_command_queue->ExecuteCommandLists(static_cast<UINT>(execute_lists.size()),
                                        execute_lists.data());
 
@@ -547,6 +562,19 @@ void DXContext::ExecuteCommandList(bool wait_for_completion)
   MoveToNextCommandList();
   if (wait_for_completion)
     WaitForFence(res.ready_fence_value);
+}
+
+void DXContext::UpdateMemoryUsage()
+{
+  if (!m_memory_adapter || ++m_memory_usage_countdown % 64 != 0)
+    return;
+
+  DXGI_QUERY_VIDEO_MEMORY_INFO info = {};
+  if (SUCCEEDED(m_memory_adapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &info)))
+  {
+    Common::XboxPerf::g_counters.gpu_memory_used = info.CurrentUsage >> 20;
+    Common::XboxPerf::g_counters.gpu_memory_budget = info.Budget >> 20;
+  }
 }
 
 void DXContext::DeferResourceDestruction(ID3D12Resource* resource)
@@ -594,6 +622,8 @@ void DXContext::WaitForFence(u64 fence)
   if (m_completed_fence_value < fence)
   {
     // Fall back to event.
+    const Common::XboxPerf::ScopedTimer timer(Common::XboxPerf::g_counters.fence_waits,
+                                              Common::XboxPerf::g_counters.fence_wait_us);
     HRESULT hr = m_fence->SetEventOnCompletion(fence, m_fence_event);
     ASSERT_MSG(VIDEO, SUCCEEDED(hr), "Failed to set fence event on completion: {}", DX12HRWrap(hr));
     WaitForSingleObject(m_fence_event, INFINITE);

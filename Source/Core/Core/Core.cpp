@@ -34,6 +34,9 @@
 #include "Common/ScopeGuard.h"
 #include "Common/StringUtil.h"
 #include "Common/Thread.h"
+#ifdef DOLPHIN_UWP
+#include "Common/UWP/ThreadPlacement.h"
+#endif
 #include "Common/TimeUtil.h"
 #include "Common/Version.h"
 
@@ -325,6 +328,10 @@ static void CpuThread(Core::System& system, const std::optional<std::string>& sa
     Common::SetCurrentThreadName("CPU thread");
   else
     Common::SetCurrentThreadName("CPU-GPU thread");
+#ifdef DOLPHIN_UWP
+  Common::UWP::PlaceCurrentThread(Common::UWP::ThreadRole::CPU,
+                                  Config::Get(Config::MAIN_XBOX_THREAD_PLACEMENT));
+#endif
 
   // This needs to be delayed until after the video backend is ready.
   DolphinAnalytics::Instance().ReportGameStart();
@@ -468,6 +475,10 @@ static void FifoPlayerThread(Core::System& system, const std::optional<std::stri
     // Spawn the GPU thread.
     std::thread gpu_thread{[&] {
       Common::SetCurrentThreadName("Video thread");
+#ifdef DOLPHIN_UWP
+      Common::UWP::PlaceCurrentThread(Common::UWP::ThreadRole::Video,
+                                      Config::Get(Config::MAIN_XBOX_THREAD_PLACEMENT));
+#endif
 
       const bool is_init = init_video();
       init_from_thread.set_value(is_init);
