@@ -9,6 +9,7 @@
 
 #include "Common/Align.h"
 #include "Common/Assert.h"
+#include "Common/Logging/Log.h"
 #include "Common/MsgHandler.h"
 
 #include "Core/Config/GraphicsSettings.h"
@@ -83,6 +84,8 @@ bool StreamBuffer::AllocateBuffer(u32 size)
 
   m_size = size;
   m_gpu_pointer = m_buffer->GetGPUVirtualAddress();
+  NOTICE_LOG_FMT(VIDEO, "Stream buffer of {} MiB at GPU address {:#x}, host {}", size >> 20,
+                 m_gpu_pointer, fmt::ptr(m_host_pointer));
   m_current_offset = 0;
   m_current_gpu_position = 0;
   m_tracked_fences.clear();

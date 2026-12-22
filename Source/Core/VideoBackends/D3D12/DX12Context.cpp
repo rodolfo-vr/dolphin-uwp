@@ -165,6 +165,9 @@ bool DXContext::Create(u32 adapter_index, bool enable_debug_layer)
 
 bool DXContext::CreateGlobalResources()
 {
+  if (Config::Get(Config::GFX_HACK_XBOX_UPLOAD_HEAP) & StreamBuffer::XBOX_MOVE_ADDRESSES)
+    g_dx_context->MoveAddresses();
+
   return g_dx_context->CreateDescriptorHeaps() && g_dx_context->CreateRootSignatures() &&
          g_dx_context->CreateTextureUploadBuffer() && g_dx_context->CreateCommandLists();
 }
@@ -563,6 +566,30 @@ void DXContext::ExecuteCommandList(bool wait_for_completion)
   if (wait_for_completion ||
       (Config::Get(Config::GFX_HACK_XBOX_UPLOAD_HEAP) & StreamBuffer::XBOX_WAIT_FOR_GPU))
     WaitForFence(res.ready_fence_value);
+}
+
+// The GPU of the console seems to keep address translations of the previous process when that one was
+// terminated while it was rendering. A spacer of a random size gives every run other addresses.
+void DXContext::MoveAddresses()
+{
+  LARGE_INTEGER counter;
+  QueryPerformanceCounter(&counter);
+  const u64 size = (1 + (static_cast<u64>(counter.QuadPart) >> 4) % 60) * 8 * 1024 * 1024;
+  constexpr D3D12_HEAP_PROPERTIES heap_properties = {D3D12_HEAP_TYPE_UPLOAD};
+  const D3D12_RESOURCE_DESC desc = {D3D12_RESOURCE_DIMENSION_BUFFER,
+                                    0,
+                                    size,
+                                    1,
+                                    1,
+                                    1,
+                                    DXGI_FORMAT_UNKNOWN,
+                                    {1, 0},
+                                    D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
+                                    D3D12_RESOURCE_FLAG_NONE};
+  const HRESULT hr = m_device->CreateCommittedResource(
+      &heap_properties, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
+      IID_PPV_ARGS(&m_address_spacer));
+  NOTICE_LOG_FMT(VIDEO, "Address spacer of {} MiB: {}", size >> 20, DX12HRWrap(hr));
 }
 
 void DXContext::UpdateMemoryUsage()

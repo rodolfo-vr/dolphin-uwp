@@ -37,6 +37,7 @@ public:
   static constexpr int XBOX_PREFAULT = 2;
   static constexpr int XBOX_FLUSH_LINES = 4;
   static constexpr int XBOX_WAIT_FOR_GPU = 8;
+  static constexpr int XBOX_MOVE_ADDRESSES = 16;
 
 private:
   int m_xbox_flags = 0;
