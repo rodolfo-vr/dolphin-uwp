@@ -317,12 +317,25 @@ void Gfx::SetViewport(float x, float y, float width, float height, float near_de
   m_dirty_bits |= DirtyState_Viewport;
 }
 
+void Gfx::TraceDraw(const char* what, u32 first, u32 count, u32 base)
+{
+  if (!g_dx_context->GetBreadcrumbs().IsActive())
+    return;
+  g_dx_context->GetBreadcrumbs().Begin(
+      g_dx_context->GetCommandList(),
+      {what, g_dx_context->GetCurrentFenceValue(), m_current_pipeline, first, count, base,
+       m_state.viewport, m_state.scissor, m_current_framebuffer->GetWidth(),
+       m_current_framebuffer->GetHeight(), {}});
+}
+
 void Gfx::Draw(u32 base_vertex, u32 num_vertices)
 {
   if (!ApplyState())
     return;
 
+  TraceDraw("draw", base_vertex, num_vertices, 0);
   g_dx_context->GetCommandList()->DrawInstanced(num_vertices, 1, base_vertex, 0);
+  g_dx_context->GetBreadcrumbs().End(g_dx_context->GetCommandList());
 }
 
 void Gfx::DrawIndexed(u32 base_index, u32 num_indices, u32 base_vertex)
@@ -334,7 +347,9 @@ void Gfx::DrawIndexed(u32 base_index, u32 num_indices, u32 base_vertex)
   if (UsesDynamicVertexLoader(m_current_pipeline))
     g_dx_context->GetCommandList()->SetGraphicsRoot32BitConstant(
         ROOT_PARAMETER_BASE_VERTEX_CONSTANT, base_vertex, 0);
+  TraceDraw("indexed", base_index, num_indices, base_vertex);
   g_dx_context->GetCommandList()->DrawIndexedInstanced(num_indices, 1, base_index, base_vertex, 0);
+  g_dx_context->GetBreadcrumbs().End(g_dx_context->GetCommandList());
 }
 
 void Gfx::DispatchComputeShader(const AbstractShader* shader, u32 groupsize_x, u32 groupsize_y,
@@ -362,7 +377,10 @@ void Gfx::DispatchComputeShader(const AbstractShader* shader, u32 groupsize_x, u
                                          m_state.sampler_descriptor_base);
   cmdlist->SetComputeRootDescriptorTable(CS_ROOT_PARAMETER_UAV,
                                          m_state.compute_uav_descriptor_base);
+  g_dx_context->GetBreadcrumbs().Begin(
+      cmdlist, {.what = "dispatch", .list = g_dx_context->GetCurrentFenceValue()});
   cmdlist->Dispatch(groups_x, groups_y, groups_z);
+  g_dx_context->GetBreadcrumbs().End(cmdlist);
 
   // Compute and graphics state share the same pipeline object? :(
   m_dirty_bits |= DirtyState_Pipeline;

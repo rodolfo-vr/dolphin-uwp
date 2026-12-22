@@ -219,11 +219,19 @@ bool DXContext::CreateDevice(u32 adapter_index, bool enable_debug_layer)
   if (adapter)
     adapter.As(&m_memory_adapter);
 
+  const bool trace =
+      Config::Get(Config::GFX_HACK_XBOX_UPLOAD_HEAP) & Breadcrumbs::XBOX_BREADCRUMBS;
+  if (trace)
+    Breadcrumbs::EnableSystemData(s_d3d12_get_debug_interface);
+
   // Create the actual device.
   hr = s_d3d12_create_device(adapter.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&m_device));
   ASSERT_MSG(VIDEO, SUCCEEDED(hr), "Failed to create D3D12 device: {}", DX12HRWrap(hr));
   if (FAILED(hr))
     return false;
+
+  if (trace)
+    m_breadcrumbs.Create(m_device.Get());
 
   if (enable_debug_layer)
   {
@@ -555,6 +563,7 @@ void DXContext::ReportDuration(const char* what, double milliseconds)
   ++m_stall_count;
   WARN_LOG_FMT(VIDEO, "GPU stall {}: {} took {:.0f} ms at list {}, device {}", m_stall_count, what,
                milliseconds, m_current_fence_value, DX12HRWrap(m_device->GetDeviceRemovedReason()));
+  m_breadcrumbs.Report(m_device.Get());
 }
 
 void DXContext::ExecuteCommandList(bool wait_for_completion)

@@ -101,6 +101,7 @@ protected:
   void OnConfigChanged(u32 bits) override;
 
 private:
+  void TraceDraw(const char* what, u32 first, u32 count, u32 base);
   // Dirty bits
   enum DirtyStates
   {

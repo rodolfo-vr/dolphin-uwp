@@ -341,7 +341,11 @@ void DXTexture::Load(u32 level, u32 width, u32 height, u32 row_length, const u8*
       {{upload_buffer_offset, D3DCommon::GetDXGIFormatForAbstractFormat(m_config.format, false),
         aligned_width, aligned_height, 1, upload_stride}}};
   const D3D12_BOX src_box{0, 0, 0, aligned_width, aligned_height, 1};
+  g_dx_context->GetBreadcrumbs().Begin(
+      g_dx_context->GetCommandList(),
+      {.what = "copy", .list = g_dx_context->GetCurrentFenceValue()});
   g_dx_context->GetCommandList()->CopyTextureRegion(&dst_loc, 0, 0, 0, &src_loc, &src_box);
+  g_dx_context->GetBreadcrumbs().End(g_dx_context->GetCommandList());
 
   // Preemptively transition to shader read only after uploading the last mip level, as we're
   // likely finished with writes to this texture for now.
@@ -374,8 +378,12 @@ void DXTexture::CopyRectangleFromTexture(const AbstractTexture* src,
   src_dxtex->TransitionToState(D3D12_RESOURCE_STATE_COPY_SOURCE);
   TransitionToState(D3D12_RESOURCE_STATE_COPY_DEST);
 
+  g_dx_context->GetBreadcrumbs().Begin(
+      g_dx_context->GetCommandList(),
+      {.what = "copy", .list = g_dx_context->GetCurrentFenceValue()});
   g_dx_context->GetCommandList()->CopyTextureRegion(&dst_loc, dst_rect.left, dst_rect.top, 0,
                                                     &src_loc, &src_box);
+  g_dx_context->GetBreadcrumbs().End(g_dx_context->GetCommandList());
 
   // Only restore the source layout. Destination is restored by FinishedRendering().
   src_dxtex->TransitionToState(old_src_state);
@@ -390,10 +398,14 @@ void DXTexture::ResolveFromTexture(const AbstractTexture* src, const MathUtil::R
   src_dxtex->TransitionToState(D3D12_RESOURCE_STATE_RESOLVE_SOURCE);
   TransitionToState(D3D12_RESOURCE_STATE_RESOLVE_DEST);
 
+  g_dx_context->GetBreadcrumbs().Begin(
+      g_dx_context->GetCommandList(),
+      {.what = "resolve", .list = g_dx_context->GetCurrentFenceValue()});
   g_dx_context->GetCommandList()->ResolveSubresource(
       m_resource.Get(), CalcSubresource(level, layer), src_dxtex->m_resource.Get(),
       src_dxtex->CalcSubresource(level, layer),
       D3DCommon::GetDXGIFormatForAbstractFormat(m_config.format, false));
+  g_dx_context->GetBreadcrumbs().End(g_dx_context->GetCommandList());
 
   // Only restore the source layout. Destination is restored by FinishedRendering().
   src_dxtex->TransitionToState(old_src_state);
@@ -497,8 +509,12 @@ void DXFramebuffer::ClearRenderTargets(const ClearColor& color_value,
 {
   for (auto render_target : m_render_targets_raw)
   {
+    g_dx_context->GetBreadcrumbs().Begin(
+        g_dx_context->GetCommandList(),
+        {.what = "clear colour", .list = g_dx_context->GetCurrentFenceValue()});
     g_dx_context->GetCommandList()->ClearRenderTargetView(render_target, color_value.data(),
                                                           rectangle ? 1 : 0, rectangle);
+    g_dx_context->GetBreadcrumbs().End(g_dx_context->GetCommandList());
   }
 }
 
@@ -506,9 +522,13 @@ void DXFramebuffer::ClearDepth(float depth_value, const D3D12_RECT* rectangle) c
 {
   if (HasDepthBuffer())
   {
+    g_dx_context->GetBreadcrumbs().Begin(
+        g_dx_context->GetCommandList(),
+        {.what = "clear depth", .list = g_dx_context->GetCurrentFenceValue()});
     g_dx_context->GetCommandList()->ClearDepthStencilView(GetDSVDescriptor().cpu_handle,
                                                           D3D12_CLEAR_FLAG_DEPTH, depth_value, 0,
                                                           rectangle ? 1 : 0, rectangle);
+    g_dx_context->GetBreadcrumbs().End(g_dx_context->GetCommandList());
   }
 }
 
@@ -694,8 +714,12 @@ void DXStagingTexture::CopyFromTexture(const AbstractTexture* src,
       src_tex->GetResource(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
       static_cast<UINT>(src_tex->CalcSubresource(src_level, src_layer))};
   const D3D12_BOX src_box = RectangleToBox(src_rect);
+  g_dx_context->GetBreadcrumbs().Begin(
+      g_dx_context->GetCommandList(),
+      {.what = "copy", .list = g_dx_context->GetCurrentFenceValue()});
   g_dx_context->GetCommandList()->CopyTextureRegion(&dst_loc, dst_rect.left, dst_rect.top, 0,
                                                     &src_loc, &src_box);
+  g_dx_context->GetBreadcrumbs().End(g_dx_context->GetCommandList());
 
   // Restore old source texture layout.
   src_tex->TransitionToState(old_state);
@@ -735,8 +759,12 @@ void DXStagingTexture::CopyToTexture(const MathUtil::Rectangle<int>& src_rect, A
        {D3DCommon::GetDXGIFormatForAbstractFormat(m_config.format, false), m_config.width,
         m_config.height, 1u, static_cast<UINT>(m_map_stride)}}};
   const D3D12_BOX src_box = RectangleToBox(src_rect);
+  g_dx_context->GetBreadcrumbs().Begin(
+      g_dx_context->GetCommandList(),
+      {.what = "copy", .list = g_dx_context->GetCurrentFenceValue()});
   g_dx_context->GetCommandList()->CopyTextureRegion(&dst_loc, dst_rect.left, dst_rect.top, 0,
                                                     &src_loc, &src_box);
+  g_dx_context->GetBreadcrumbs().End(g_dx_context->GetCommandList());
 
   // Restore old source texture layout.
   dst_tex->TransitionToState(old_state);
