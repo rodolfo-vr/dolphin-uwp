@@ -107,6 +107,22 @@ bool StreamBuffer::ReserveMemory(u32 num_bytes, u32 alignment)
 
   // Is the GPU behind or up to date with our current offset?
   UpdateCurrentFencePosition();
+
+  // Start every command list on new memory pages. The GPU may have fetched the bytes after the
+  // data of the previous list into its cache, before they were written.
+  if (m_xbox_flags & XBOX_SEPARATE_LISTS)
+  {
+    const u64 fence = g_dx_context->GetCurrentFenceValue();
+    if (fence != m_last_reserve_fence)
+    {
+      m_last_reserve_fence = fence;
+      const u32 aligned = Common::AlignUp(m_current_offset, 4096u);
+      const u32 limit =
+          m_current_offset >= m_current_gpu_position ? m_size : m_current_gpu_position;
+      if (aligned < limit)
+        m_current_offset = aligned;
+    }
+  }
   if (m_current_offset >= m_current_gpu_position)
   {
     const u32 remaining_bytes = m_size - m_current_offset;

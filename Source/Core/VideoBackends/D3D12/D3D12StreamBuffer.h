@@ -38,9 +38,12 @@ public:
   static constexpr int XBOX_FLUSH_LINES = 4;
   static constexpr int XBOX_WAIT_FOR_GPU = 8;
   static constexpr int XBOX_MOVE_ADDRESSES = 16;
+  static constexpr int XBOX_SEPARATE_LISTS = 32;
+  static constexpr int XBOX_CACHE_BARRIER = 64;
 
 private:
   int m_xbox_flags = 0;
+  u64 m_last_reserve_fence = 0;
   void UpdateCurrentFencePosition();
   void UpdateGPUPosition();
 

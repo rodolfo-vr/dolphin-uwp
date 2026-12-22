@@ -532,6 +532,13 @@ void DXContext::MoveToNextCommandList()
   // Begin command list.
   res.command_allocator->Reset();
   res.command_list->Reset(res.command_allocator.Get(), nullptr);
+  if (Config::Get(Config::GFX_HACK_XBOX_UPLOAD_HEAP) & StreamBuffer::XBOX_CACHE_BARRIER)
+  {
+    // An aliasing barrier without resources invalidates all caches of the GPU.
+    D3D12_RESOURCE_BARRIER barrier = {};
+    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_ALIASING;
+    res.command_list->ResourceBarrier(1, &barrier);
+  }
   res.descriptor_allocator.Reset();
   if (res.sampler_allocator.ShouldReset())
     res.sampler_allocator.Reset();
