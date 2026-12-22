@@ -11,6 +11,7 @@
 #include "Common/UWP/Device.h"
 #endif
 
+#include "Core/Config/GraphicsSettings.h"
 #include "Core/ConfigManager.h"
 
 #include "VideoBackends/D3D12/Common.h"
@@ -54,7 +55,10 @@ void VideoBackend::FillBackendInfo()
   g_backend_info.bUsesLowerLeftOrigin = false;
   g_backend_info.bSupportsExclusiveFullscreen = true;
   g_backend_info.bSupportsDualSourceBlend = true;
-  g_backend_info.bSupportsPrimitiveRestart = true;
+  // The Xbox One GPU hangs now and then while it draws triangle strips with restart indices, for
+  // example the text of Super Smash Bros. Melee. Bit 512 draws triangle lists instead.
+  g_backend_info.bSupportsPrimitiveRestart =
+      (Config::Get(Config::GFX_HACK_XBOX_UPLOAD_HEAP) & 512) == 0;
   g_backend_info.bSupportsGeometryShaders = true;
   g_backend_info.bSupports3DVision = false;
   g_backend_info.bSupportsEarlyZ = true;
