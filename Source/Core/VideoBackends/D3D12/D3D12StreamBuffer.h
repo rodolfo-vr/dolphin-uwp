@@ -40,6 +40,10 @@ public:
   static constexpr int XBOX_MOVE_ADDRESSES = 16;
   static constexpr int XBOX_SEPARATE_LISTS = 32;
   static constexpr int XBOX_CACHE_BARRIER = 64;
+  static constexpr int XBOX_REPLACE_AFTER_STALL = 128;
+
+  // Replaces the buffer by a new one. The old one is released when the GPU is done with it.
+  bool Recreate();
 
 private:
   int m_xbox_flags = 0;

@@ -92,6 +92,27 @@ bool StreamBuffer::AllocateBuffer(u32 size)
   return true;
 }
 
+bool StreamBuffer::Recreate()
+{
+  ID3D12Resource* const old_buffer = m_buffer;
+  u8* const old_host_pointer = m_host_pointer;
+  m_buffer = nullptr;
+  m_host_pointer = nullptr;
+  // The old buffer stays alive during the allocation, so the new one gets another address.
+  const bool result = AllocateBuffer(m_size);
+  if (!result)
+  {
+    if (m_buffer)
+      m_buffer->Release();
+    m_buffer = old_buffer;
+    m_host_pointer = old_host_pointer;
+    return false;
+  }
+  g_dx_context->DeferResourceDestruction(old_buffer);
+  old_buffer->Release();
+  return true;
+}
+
 bool StreamBuffer::ReserveMemory(u32 num_bytes, u32 alignment)
 {
   const u32 required_bytes = num_bytes + alignment;

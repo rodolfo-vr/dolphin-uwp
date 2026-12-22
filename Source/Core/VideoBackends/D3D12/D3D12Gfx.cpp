@@ -3,12 +3,15 @@
 
 #include "VideoBackends/D3D12/D3D12Gfx.h"
 
+#include <chrono>
+
 #include "Common/Logging/Log.h"
 
 #include "VideoBackends/D3D12/Common.h"
 #include "VideoBackends/D3D12/D3D12BoundingBox.h"
 #include "VideoBackends/D3D12/D3D12PerfQuery.h"
 #include "VideoBackends/D3D12/D3D12SwapChain.h"
+#include "VideoBackends/D3D12/D3D12VertexManager.h"
 #include "VideoBackends/D3D12/DX12Context.h"
 #include "VideoBackends/D3D12/DX12Pipeline.h"
 #include "VideoBackends/D3D12/DX12Shader.h"
@@ -401,7 +404,13 @@ void Gfx::PresentBackbuffer()
   m_swap_chain->GetCurrentTexture()->TransitionToState(D3D12_RESOURCE_STATE_PRESENT);
   ExecuteCommandList(false);
 
+  const auto start = std::chrono::steady_clock::now();
   m_swap_chain->Present();
+  g_dx_context->ReportDuration("present", std::chrono::duration<double, std::milli>(
+                                              std::chrono::steady_clock::now() - start)
+                                              .count());
+  if (g_vertex_manager)
+    static_cast<VertexManager*>(g_vertex_manager.get())->CheckStall();
 }
 
 SurfaceInfo Gfx::GetSurfaceInfo() const

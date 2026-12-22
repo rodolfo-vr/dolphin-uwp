@@ -8,6 +8,7 @@
 #include "Common/Logging/Log.h"
 #include "Common/MsgHandler.h"
 
+#include "Core/Config/GraphicsSettings.h"
 #include "Core/System.h"
 
 #include "VideoBackends/D3D12/D3D12Gfx.h"
@@ -80,6 +81,36 @@ bool VertexManager::Initialize()
 
   UploadAllConstants();
   return true;
+}
+
+void VertexManager::CheckStall()
+{
+  m_ring_history[m_frame_number % m_ring_history.size()] = {
+      m_uniform_stream_buffer.GetCurrentOffset(), m_vertex_stream_buffer.GetCurrentOffset(),
+      m_index_stream_buffer.GetCurrentOffset(), m_texel_stream_buffer.GetCurrentOffset(),
+      g_dx_context->GetTextureUploadBuffer().GetCurrentOffset()};
+  ++m_frame_number;
+
+  const u32 stalls = g_dx_context->GetStallCount();
+  if (stalls == m_seen_stalls)
+    return;
+  m_seen_stalls = stalls;
+
+  for (u32 i = 0; i < m_ring_history.size(); ++i)
+  {
+    const auto& ring = m_ring_history[(m_frame_number + i) % m_ring_history.size()];
+    WARN_LOG_FMT(VIDEO, "  frame {}: uniform {:#x}, vertex {:#x}, index {:#x}, texel {:#x}, upload {:#x}",
+                 m_frame_number - m_ring_history.size() + i, ring[0], ring[1], ring[2], ring[3],
+                 ring[4]);
+  }
+
+  if (Config::Get(Config::GFX_HACK_XBOX_UPLOAD_HEAP) & StreamBuffer::XBOX_REPLACE_AFTER_STALL)
+  {
+    const bool result = m_uniform_stream_buffer.Recreate();
+    WARN_LOG_FMT(VIDEO, "Uniform buffer replaced: {}", result);
+    if (result)
+      UploadAllConstants();
+  }
 }
 
 void VertexManager::ResetBuffer(u32 vertex_stride)

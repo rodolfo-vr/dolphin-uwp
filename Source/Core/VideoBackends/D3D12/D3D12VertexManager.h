@@ -19,6 +19,10 @@ public:
 
   bool Initialize() override;
 
+  // Called after every presented frame. Logs the ring positions, and after a GPU stall optionally
+  // replaces the uniform buffer: the GPU seems to lose a part of its memory.
+  void CheckStall();
+
   void UploadUtilityUniforms(const void* uniforms, u32 uniforms_size) override;
   bool UploadTexelBuffer(const void* data, u32 data_size, TexelBufferFormat format,
                          u32* out_offset) override;
@@ -49,6 +53,9 @@ protected:
   StreamBuffer m_texel_stream_buffer;
   std::array<DescriptorHandle, NUM_TEXEL_BUFFER_FORMATS> m_texel_buffer_views = {};
   DescriptorHandle m_vertex_srv = {};
+  std::array<std::array<u32, 5>, 4> m_ring_history = {};
+  u32 m_frame_number = 0;
+  u32 m_seen_stalls = 0;
 };
 
 }  // namespace DX12

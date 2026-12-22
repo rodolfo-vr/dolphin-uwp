@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <dxgi1_6.h>
 #include <queue>
 #include <vector>
@@ -547,8 +548,18 @@ void DXContext::MoveToNextCommandList()
   res.ready_fence_value = m_current_fence_value;
 }
 
+void DXContext::ReportDuration(const char* what, double milliseconds)
+{
+  if (milliseconds < 1000.0)
+    return;
+  ++m_stall_count;
+  WARN_LOG_FMT(VIDEO, "GPU stall {}: {} took {:.0f} ms at list {}, device {}", m_stall_count, what,
+               milliseconds, m_current_fence_value, DX12HRWrap(m_device->GetDeviceRemovedReason()));
+}
+
 void DXContext::ExecuteCommandList(bool wait_for_completion)
 {
+  const auto start = std::chrono::steady_clock::now();
   CommandListResources& res = m_command_lists[m_current_command_list];
 
   // Close and queue command list.
@@ -569,7 +580,13 @@ void DXContext::ExecuteCommandList(bool wait_for_completion)
 
   ASSERT_MSG(VIDEO, SUCCEEDED(hr), "Failed to signal fence: {}", DX12HRWrap(hr));
 
+  const auto submitted = std::chrono::steady_clock::now();
+  ReportDuration("submit", std::chrono::duration<double, std::milli>(submitted - start).count());
+
   MoveToNextCommandList();
+  ReportDuration("fence", std::chrono::duration<double, std::milli>(
+                              std::chrono::steady_clock::now() - submitted)
+                              .count());
   if (wait_for_completion ||
       (Config::Get(Config::GFX_HACK_XBOX_UPLOAD_HEAP) & StreamBuffer::XBOX_WAIT_FOR_GPU))
     WaitForFence(res.ready_fence_value);

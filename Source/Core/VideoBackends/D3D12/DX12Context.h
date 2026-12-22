@@ -117,6 +117,10 @@ public:
   // Executes the current command list.
   void ExecuteCommandList(bool wait_for_completion);
 
+  // Reports a blocking call. Calls longer than a second mean that the GPU was reset by the system.
+  void ReportDuration(const char* what, double milliseconds);
+  u32 GetStallCount() const { return m_stall_count; }
+
   // Waits for a specific fence.
   void WaitForFence(u64 fence);
 
@@ -171,6 +175,7 @@ private:
   ComPtr<IDXGIFactory> m_dxgi_factory;
   ComPtr<IDXGIAdapter3> m_memory_adapter;
   u32 m_memory_usage_countdown = 0;
+  u32 m_stall_count = 0;
   ComPtr<ID3D12Debug> m_debug_interface;
   ComPtr<ID3D12Device> m_device;
   ComPtr<ID3D12Resource> m_address_spacer;
