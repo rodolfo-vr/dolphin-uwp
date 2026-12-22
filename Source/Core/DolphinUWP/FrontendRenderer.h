@@ -46,10 +46,14 @@ public:
 
 private:
   bool CreateRenderTarget();
+  void WaitForGpu();
 
   Microsoft::WRL::ComPtr<ID3D11Device> m_device;
   Microsoft::WRL::ComPtr<ID3D11DeviceContext> m_context;
   Microsoft::WRL::ComPtr<IDXGISwapChain1> m_swap_chain;
+  // Kept while a game runs, see UWP_FRONTEND_DEVICE
+  Microsoft::WRL::ComPtr<ID3D11Device> m_parked_device;
+  Microsoft::WRL::ComPtr<ID3D11DeviceContext> m_parked_context;
   Microsoft::WRL::ComPtr<ID3D11RenderTargetView> m_render_target;
   Microsoft::WRL::ComPtr<IWICImagingFactory> m_wic_factory;
   std::unordered_map<std::uintptr_t, Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>> m_textures;

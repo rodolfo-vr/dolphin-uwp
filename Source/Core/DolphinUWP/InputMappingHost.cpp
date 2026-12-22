@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "DolphinUWP/InputMappingHost.h"
+#include "DolphinUWP/UWPSettings.h"
 #include "DolphinUWP/WiiControllerDatabase.h"
 
 #include <algorithm>
@@ -2159,6 +2160,10 @@ void InputMappingHost::AssignGamepad(int player, const std::string& device)
 
 void InputMappingHost::OnGameStarted(const std::string& game_id)
 {
+  // A test keeps its own controller mapping.
+  if (Config::Get(Config::UWP_REMOTE_CONTROL))
+    return;
+
   if (game_id.empty() || Core::System::GetInstance().GetMovie().IsMovieActive())
   {
     return;

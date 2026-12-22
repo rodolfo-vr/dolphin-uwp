@@ -104,6 +104,10 @@ void VertexManager::CheckStall()
                  ring[4]);
   }
 
+  // Nothing can be allocated after the device was removed.
+  if (FAILED(g_dx_context->GetDevice()->GetDeviceRemovedReason()))
+    return;
+
   if (Config::Get(Config::GFX_HACK_XBOX_UPLOAD_HEAP) & StreamBuffer::XBOX_REPLACE_AFTER_STALL)
   {
     const bool result = m_uniform_stream_buffer.Recreate();

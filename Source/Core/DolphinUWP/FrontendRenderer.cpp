@@ -5,7 +5,9 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <limits>
+#include <thread>
 #include <vector>
 
 #include <imgui.h>
@@ -16,6 +18,8 @@
 #include "Common/ScopeGuard.h"
 #include "Common/StringUtil.h"
 #include "Common/UWP/FileSystem.h"
+
+#include "DolphinUWP/UWPSettings.h"
 
 namespace DolphinUWP
 {
@@ -46,6 +50,8 @@ bool FrontendRenderer::Initialize(const winrt::Windows::UI::Core::CoreWindow& wi
     ERROR_LOG_FMT(VIDEO, "Frontend D3D11CreateDevice failed: {}", Common::HRWrap(hr));
     return false;
   }
+  m_parked_context.Reset();
+  m_parked_device.Reset();
 
   ComPtr<IDXGIDevice> dxgi_device;
   ComPtr<IDXGIAdapter> adapter;
@@ -109,9 +115,37 @@ void FrontendRenderer::Shutdown()
   {
     m_context->ClearState();
     m_context->Flush();
+    const int mode = Config::Get(Config::UWP_FRONTEND_DEVICE);
+    if (mode != 0)
+      WaitForGpu();
+    if (mode == 2)
+    {
+      m_parked_device = m_device;
+      m_parked_context = m_context;
+    }
+    NOTICE_LOG_FMT(VIDEO, "Interface device ended, mode {}", mode);
   }
   m_context.Reset();
   m_device.Reset();
+}
+
+void FrontendRenderer::WaitForGpu()
+{
+  const D3D11_QUERY_DESC desc{D3D11_QUERY_EVENT, 0};
+  ComPtr<ID3D11Query> query;
+  if (FAILED(m_device->CreateQuery(&desc, &query)))
+    return;
+  m_context->End(query.Get());
+  m_context->Flush();
+  const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+  BOOL finished = FALSE;
+  while (m_context->GetData(query.Get(), &finished, sizeof(finished), 0) == S_FALSE &&
+         std::chrono::steady_clock::now() < end)
+  {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  // The deferred destruction of the swap chain and the textures needs a moment more.
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
 }
 
 bool FrontendRenderer::CreateRenderTarget()

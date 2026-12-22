@@ -19,6 +19,9 @@ extern const Info<std::string> UWP_FAVORITES;
 extern const Info<std::string> UWP_GC_PATH;
 // Watches User/remote.txt for a game to start (a path) or "stop". For automated tests.
 extern const Info<bool> UWP_REMOTE_CONTROL;
+// How the Direct3D 11 interface device ends before a game starts on Direct3D 12:
+// 0 release at once, 1 release after its GPU work is done, 2 keep it until the game ends
+extern const Info<int> UWP_FRONTEND_DEVICE;
 extern const Info<std::string> UWP_CONTROLLER_PROFILES_PATH;
 extern const Info<std::string> UWP_GAME_SETTINGS_PATH;
 extern const Info<std::string> UWP_CACHE_PATH;
