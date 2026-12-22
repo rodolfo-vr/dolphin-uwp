@@ -560,7 +560,8 @@ void DXContext::ExecuteCommandList(bool wait_for_completion)
   ASSERT_MSG(VIDEO, SUCCEEDED(hr), "Failed to signal fence: {}", DX12HRWrap(hr));
 
   MoveToNextCommandList();
-  if (wait_for_completion)
+  if (wait_for_completion ||
+      (Config::Get(Config::GFX_HACK_XBOX_UPLOAD_HEAP) & StreamBuffer::XBOX_WAIT_FOR_GPU))
     WaitForFence(res.ready_fence_value);
 }
 

@@ -32,7 +32,14 @@ public:
   bool ReserveMemory(u32 num_bytes, u32 alignment);
   void CommitMemory(u32 final_num_bytes);
 
+  // Bits of Video_Hacks.XboxUploadHeap
+  static constexpr int XBOX_WRITE_BACK = 1;
+  static constexpr int XBOX_PREFAULT = 2;
+  static constexpr int XBOX_FLUSH_LINES = 4;
+  static constexpr int XBOX_WAIT_FOR_GPU = 8;
+
 private:
+  int m_xbox_flags = 0;
   void UpdateCurrentFencePosition();
   void UpdateGPUPosition();
 

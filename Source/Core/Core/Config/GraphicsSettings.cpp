@@ -208,7 +208,8 @@ const Info<bool> GFX_HACK_EFB_EMULATE_FORMAT_CHANGES{
     {System::GFX, "Hacks", "EFBEmulateFormatChanges"}, false};
 const Info<bool> GFX_HACK_VERTEX_ROUNDING{{System::GFX, "Hacks", "VertexRounding"}, false};
 const Info<bool> GFX_HACK_VI_SKIP{{System::GFX, "Hacks", "VISkip"}, false};
-// 0: default upload heap (write-combined), 1: write-back system memory
+// Bits, see DX12::StreamBuffer: 1 write-back memory, 2 touch all pages first, 4 flush the written
+// cache lines, 8 wait for the GPU after every command list
 const Info<int> GFX_HACK_XBOX_UPLOAD_HEAP{{System::GFX, "Hacks", "XboxUploadHeap"}, 0};
 // Store fence before command lists are submitted
 const Info<bool> GFX_HACK_XBOX_UPLOAD_FENCE{{System::GFX, "Hacks", "XboxUploadFence"}, false};

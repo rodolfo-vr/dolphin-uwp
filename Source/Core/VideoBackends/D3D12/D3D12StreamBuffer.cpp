@@ -4,6 +4,7 @@
 #include "VideoBackends/D3D12/D3D12StreamBuffer.h"
 
 #include <algorithm>
+#include <cstring>
 #include <functional>
 
 #include "Common/Align.h"
@@ -13,6 +14,10 @@
 #include "Core/Config/GraphicsSettings.h"
 
 #include "VideoBackends/D3D12/DX12Context.h"
+
+#ifdef _M_X86_64
+#include <emmintrin.h>
+#endif
 
 namespace DX12
 {
@@ -34,7 +39,8 @@ StreamBuffer::~StreamBuffer()
 bool StreamBuffer::AllocateBuffer(u32 size)
 {
   D3D12_HEAP_PROPERTIES heap_properties = {D3D12_HEAP_TYPE_UPLOAD};
-  if (Config::Get(Config::GFX_HACK_XBOX_UPLOAD_HEAP) == 1)
+  m_xbox_flags = Config::Get(Config::GFX_HACK_XBOX_UPLOAD_HEAP);
+  if (m_xbox_flags & XBOX_WRITE_BACK)
   {
     heap_properties.Type = D3D12_HEAP_TYPE_CUSTOM;
     heap_properties.CPUPageProperty = D3D12_CPU_PAGE_PROPERTY_WRITE_BACK;
@@ -64,6 +70,16 @@ bool StreamBuffer::AllocateBuffer(u32 size)
   ASSERT_MSG(VIDEO, SUCCEEDED(hr), "Failed to map buffer of size {}: {}", size, DX12HRWrap(hr));
   if (FAILED(hr))
     return false;
+
+  // Touch every page before the GPU sees the buffer. The console seems to back the memory only when
+  // it is written, while the GPU keeps reading zeros.
+  if (m_xbox_flags & XBOX_PREFAULT)
+  {
+    std::memset(m_host_pointer, 0, size);
+#ifdef _M_X86_64
+    _mm_sfence();
+#endif
+  }
 
   m_size = size;
   m_gpu_pointer = m_buffer->GetGPUVirtualAddress();
@@ -142,6 +158,15 @@ void StreamBuffer::CommitMemory(u32 final_num_bytes)
 {
   ASSERT((m_current_offset + final_num_bytes) <= m_size);
   ASSERT(final_num_bytes <= m_last_allocation_size);
+#ifdef _M_X86_64
+  if ((m_xbox_flags & XBOX_FLUSH_LINES) && final_num_bytes != 0)
+  {
+    const auto start = reinterpret_cast<uintptr_t>(m_host_pointer) + m_current_offset;
+    for (uintptr_t line = start & ~uintptr_t{63}; line < start + final_num_bytes; line += 64)
+      _mm_clflush(reinterpret_cast<const void*>(line));
+    _mm_sfence();
+  }
+#endif
   m_current_offset += final_num_bytes;
 }
 

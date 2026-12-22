@@ -977,6 +977,9 @@ private:
     if (now < m_next_gamepad_check)
       return;
     m_next_gamepad_check = now + GAMEPAD_CHECK_INTERVAL;
+    // A test keeps its own controller mapping.
+    if (Config::Get(Config::UWP_REMOTE_CONTROL))
+      return;
 
     constexpr std::string_view prefix = "WGInput/";
     std::array<std::string, 4> devices;
