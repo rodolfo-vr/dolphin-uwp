@@ -12,6 +12,7 @@
 #include "Common/CommonTypes.h"
 
 class AbstractPipeline;
+class AbstractShader;
 
 namespace DX12
 {
@@ -27,6 +28,8 @@ public:
 
   void Create(ID3D12Device* device);
   bool IsActive() const { return m_buffer != nullptr; }
+  u32 GetNumber() const { return m_number; }
+  static void SaveShader(const AbstractShader* shader, const char* name);
 
   struct Entry
   {

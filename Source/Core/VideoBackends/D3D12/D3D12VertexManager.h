@@ -23,6 +23,9 @@ public:
   // replaces the uniform buffer: the GPU seems to lose a part of its memory.
   void CheckStall();
 
+  // CPU address of vertices, indices or constants that a draw uses; nullptr for anything else.
+  const u8* GetHostPointer(D3D12_GPU_VIRTUAL_ADDRESS address) const;
+
   void UploadUtilityUniforms(const void* uniforms, u32 uniforms_size) override;
   bool UploadTexelBuffer(const void* data, u32 data_size, TexelBufferFormat format,
                          u32* out_offset) override;

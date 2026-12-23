@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <utility>
 
+#include <d3dcompiler.h>
+
 #include "Common/FileUtil.h"
 #include "Common/IOFile.h"
 #include "Common/Logging/Log.h"
@@ -82,13 +84,19 @@ void Breadcrumbs::End(ID3D12GraphicsCommandList* list)
     Write(list, 1, D3D12_WRITEBUFFERIMMEDIATE_MODE_MARKER_OUT);
 }
 
-static void SaveShader(const AbstractShader* shader, const char* name)
+void Breadcrumbs::SaveShader(const AbstractShader* shader, const char* name)
 {
   if (!shader)
     return;
   const D3D12_SHADER_BYTECODE code = static_cast<const DXShader*>(shader)->GetD3DByteCode();
   File::IOFile file(File::GetUserPath(D_LOGS_IDX) + name, "wb");
   file.WriteBytes(code.pShaderBytecode, code.BytecodeLength);
+  ComPtr<ID3DBlob> text;
+  if (SUCCEEDED(D3DDisassemble(code.pShaderBytecode, code.BytecodeLength, 0, nullptr, &text)))
+  {
+    File::IOFile text_file(File::GetUserPath(D_LOGS_IDX) + name + ".txt", "wb");
+    text_file.WriteBytes(text->GetBufferPointer(), text->GetBufferSize());
+  }
 }
 
 void Breadcrumbs::Report(ID3D12Device* device)

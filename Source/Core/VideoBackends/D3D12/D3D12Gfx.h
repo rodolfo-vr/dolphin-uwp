@@ -102,6 +102,7 @@ protected:
 
 private:
   void TraceDraw(const char* what, u32 first, u32 count, u32 base);
+  void SaveDrawState(u32 first, u32 count, u32 base);
   // Dirty bits
   enum DirtyStates
   {

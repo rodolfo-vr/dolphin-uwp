@@ -213,6 +213,8 @@ const Info<bool> GFX_HACK_VI_SKIP{{System::GFX, "Hacks", "VISkip"}, false};
 // GPU stall, 256 trace GPU commands, 512 triangle lists instead of strips with primitive restart,
 // 1024 dual-source shader output only where it is required
 const Info<int> GFX_HACK_XBOX_UPLOAD_HEAP{{System::GFX, "Hacks", "XboxUploadHeap"}, 0};
+// With the command trace: number of a draw whose complete input is written to Logs/drawstate.bin
+const Info<int> GFX_HACK_XBOX_TRACE_DRAW{{System::GFX, "Hacks", "XboxTraceDraw"}, 0};
 // Store fence before command lists are submitted
 const Info<bool> GFX_HACK_XBOX_UPLOAD_FENCE{{System::GFX, "Hacks", "XboxUploadFence"}, false};
 const Info<u32> GFX_HACK_MISSING_COLOR_VALUE{{System::GFX, "Hacks", "MissingColorValue"},

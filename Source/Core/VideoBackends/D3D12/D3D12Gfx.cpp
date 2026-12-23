@@ -5,7 +5,11 @@
 
 #include <chrono>
 
+#include "Common/FileUtil.h"
+#include "Common/IOFile.h"
 #include "Common/Logging/Log.h"
+
+#include "Core/Config/GraphicsSettings.h"
 
 #include "VideoBackends/D3D12/Common.h"
 #include "VideoBackends/D3D12/D3D12BoundingBox.h"
@@ -317,10 +321,65 @@ void Gfx::SetViewport(float x, float y, float width, float height, float near_de
   m_dirty_bits |= DirtyState_Viewport;
 }
 
+// Record: header, then for each block its size and bytes: indices, vertices, constants 0-3.
+void Gfx::SaveDrawState(u32 first, u32 count, u32 base)
+{
+  const auto* const vertex_manager = static_cast<const VertexManager*>(g_vertex_manager.get());
+  const u32 number = g_dx_context->GetBreadcrumbs().GetNumber() + 1;
+  const u32 wanted = static_cast<u32>(Config::Get(Config::GFX_HACK_XBOX_TRACE_DRAW));
+  if (number == wanted)
+  {
+    Breadcrumbs::SaveShader(m_current_pipeline->m_config.vertex_shader, "draw_vs.bin");
+    Breadcrumbs::SaveShader(m_current_pipeline->m_config.pixel_shader, "draw_ps.bin");
+  }
+
+  const u8* const index_base = vertex_manager->GetHostPointer(m_state.index_buffer.BufferLocation);
+  const u8* const vertex_base =
+      vertex_manager->GetHostPointer(m_state.vertex_buffer.BufferLocation);
+  if (!index_base || !vertex_base || count == 0)
+    return;
+  const u16* const indices = reinterpret_cast<const u16*>(index_base) + first;
+  u32 last = 0;
+  for (u32 i = 0; i < count; ++i)
+  {
+    if (indices[i] != 0xffff)
+      last = std::max<u32>(last, indices[i]);
+  }
+
+  File::IOFile file(File::GetUserPath(D_LOGS_IDX) + "drawstate.bin",
+                    number + 8 == wanted ? "wb" : "ab");
+  const u32 stride = m_state.vertex_buffer.StrideInBytes;
+  const std::array<u32, 6> header{0x57415244, number, first, count, base, stride};
+  file.WriteBytes(header.data(), sizeof(header));
+  const auto write = [&file](const void* data, u32 size) {
+    file.WriteBytes(&size, sizeof(size));
+    if (size != 0)
+      file.WriteBytes(data, size);
+  };
+  write(indices, count * sizeof(u16));
+  write(vertex_base + static_cast<size_t>(base) * stride, (last + 1) * stride);
+  for (const D3D12_GPU_VIRTUAL_ADDRESS address : m_state.constant_buffers)
+  {
+    const u8* const data = vertex_manager->GetHostPointer(address);
+    write(data, data ? 4096 : 0);
+  }
+  write(m_state.constant_buffers.data(), sizeof(m_state.constant_buffers));
+  write(m_state.textures.data(), sizeof(m_state.textures));
+  write(m_state.samplers.states, sizeof(m_state.samplers.states));
+  const std::array<u64, 4> tables{
+      m_state.srv_descriptor_base.ptr, m_state.sampler_descriptor_base.ptr,
+      m_state.vertex_buffer.BufferLocation, m_state.index_buffer.BufferLocation};
+  write(tables.data(), sizeof(tables));
+}
+
 void Gfx::TraceDraw(const char* what, u32 first, u32 count, u32 base)
 {
   if (!g_dx_context->GetBreadcrumbs().IsActive())
     return;
+  const int wanted = Config::Get(Config::GFX_HACK_XBOX_TRACE_DRAW);
+  const int next = static_cast<int>(g_dx_context->GetBreadcrumbs().GetNumber()) + 1;
+  if (wanted != 0 && next >= wanted - 8 && next < wanted + 40)
+    SaveDrawState(first, count, base);
   g_dx_context->GetBreadcrumbs().Begin(
       g_dx_context->GetCommandList(),
       {what, g_dx_context->GetCurrentFenceValue(), m_current_pipeline, first, count, base,

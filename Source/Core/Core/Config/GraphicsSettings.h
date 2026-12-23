@@ -182,6 +182,7 @@ extern const Info<bool> GFX_HACK_EFB_EMULATE_FORMAT_CHANGES;
 extern const Info<bool> GFX_HACK_VERTEX_ROUNDING;
 extern const Info<bool> GFX_HACK_VI_SKIP;
 extern const Info<int> GFX_HACK_XBOX_UPLOAD_HEAP;
+extern const Info<int> GFX_HACK_XBOX_TRACE_DRAW;
 extern const Info<bool> GFX_HACK_XBOX_UPLOAD_FENCE;
 extern const Info<u32> GFX_HACK_MISSING_COLOR_VALUE;
 extern const Info<bool> GFX_HACK_FAST_TEXTURE_SAMPLING;

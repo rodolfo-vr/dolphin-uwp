@@ -83,6 +83,17 @@ bool VertexManager::Initialize()
   return true;
 }
 
+const u8* VertexManager::GetHostPointer(D3D12_GPU_VIRTUAL_ADDRESS address) const
+{
+  for (const StreamBuffer* buffer :
+       {&m_vertex_stream_buffer, &m_index_stream_buffer, &m_uniform_stream_buffer})
+  {
+    if (address >= buffer->GetGPUPointer() && address < buffer->GetGPUPointer() + buffer->GetSize())
+      return buffer->GetHostPointer() + (address - buffer->GetGPUPointer());
+  }
+  return nullptr;
+}
+
 void VertexManager::CheckStall()
 {
   m_ring_history[m_frame_number % m_ring_history.size()] = {
