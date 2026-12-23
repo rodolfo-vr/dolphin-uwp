@@ -4,6 +4,7 @@
 #include "VideoBackends/D3D12/D3D12StreamBuffer.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 #include <functional>
 
@@ -89,7 +90,71 @@ bool StreamBuffer::AllocateBuffer(u32 size)
   m_current_offset = 0;
   m_current_gpu_position = 0;
   m_tracked_fences.clear();
+
+  if (m_xbox_flags & XBOX_RESIDENT)
+  {
+    ID3D12Pageable* const pageable = m_buffer;
+    const D3D12_RESIDENCY_PRIORITY priority = D3D12_RESIDENCY_PRIORITY_MAXIMUM;
+    ComPtr<ID3D12Device1> device1;
+    hr = g_dx_context->GetDevice()->QueryInterface(IID_PPV_ARGS(&device1));
+    if (SUCCEEDED(hr))
+      hr = device1->SetResidencyPriority(1, &pageable, &priority);
+    const HRESULT hr2 = g_dx_context->GetDevice()->MakeResident(1, &pageable);
+    NOTICE_LOG_FMT(VIDEO, "Residency: priority {:#x}, resident {:#x}", static_cast<u32>(hr),
+                   static_cast<u32>(hr2));
+  }
+  if (m_xbox_flags & XBOX_WARM_UP)
+    WarmUp();
   return true;
+}
+
+void StreamBuffer::WarmUp()
+{
+  // All recorded GPU hangs happened while the buffers were used for the first time, none later.
+  constexpr u32 CHUNK_SIZE = 1024 * 1024;
+  ID3D12Device* const device = g_dx_context->GetDevice();
+  const auto start = std::chrono::steady_clock::now();
+
+  const D3D12_HEAP_PROPERTIES heap = {D3D12_HEAP_TYPE_DEFAULT};
+  D3D12_RESOURCE_DESC desc = {};
+  desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+  desc.Width = CHUNK_SIZE;
+  desc.Height = 1;
+  desc.DepthOrArraySize = 1;
+  desc.MipLevels = 1;
+  desc.SampleDesc.Count = 1;
+  desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+
+  ComPtr<ID3D12Resource> target;
+  ComPtr<ID3D12CommandAllocator> allocator;
+  ComPtr<ID3D12GraphicsCommandList> list;
+  ComPtr<ID3D12Fence> fence;
+  if (FAILED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
+                                             D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+                                             IID_PPV_ARGS(&target))) ||
+      FAILED(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,
+                                            IID_PPV_ARGS(&allocator))) ||
+      FAILED(device->CreateCommandList(1, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator.Get(), nullptr,
+                                       IID_PPV_ARGS(&list))) ||
+      FAILED(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence))))
+  {
+    WARN_LOG_FMT(VIDEO, "Buffer warm-up is not possible");
+    return;
+  }
+
+  for (u32 offset = 0; offset < m_size; offset += CHUNK_SIZE)
+    list->CopyBufferRegion(target.Get(), 0, m_buffer, offset, std::min(CHUNK_SIZE, m_size - offset));
+  list->Close();
+  ID3D12CommandList* const lists[] = {list.Get()};
+  g_dx_context->GetCommandQueue()->ExecuteCommandLists(1, lists);
+  g_dx_context->GetCommandQueue()->Signal(fence.Get(), 1);
+  // Without an event the call returns when the fence is reached.
+  fence->SetEventOnCompletion(1, nullptr);
+
+  const auto time = std::chrono::steady_clock::now() - start;
+  NOTICE_LOG_FMT(VIDEO, "Buffer of {} MiB warmed up in {} ms, device {}", m_size >> 20,
+                 std::chrono::duration_cast<std::chrono::milliseconds>(time).count(),
+                 DX12HRWrap(device->GetDeviceRemovedReason()));
 }
 
 bool StreamBuffer::Recreate()

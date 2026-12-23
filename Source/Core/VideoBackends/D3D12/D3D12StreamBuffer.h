@@ -41,6 +41,8 @@ public:
   static constexpr int XBOX_SEPARATE_LISTS = 32;
   static constexpr int XBOX_CACHE_BARRIER = 64;
   static constexpr int XBOX_REPLACE_AFTER_STALL = 128;
+  static constexpr int XBOX_WARM_UP = 2048;
+  static constexpr int XBOX_RESIDENT = 4096;
 
   // Replaces the buffer by a new one. The old one is released when the GPU is done with it.
   bool Recreate();
@@ -49,6 +51,8 @@ private:
   int m_xbox_flags = 0;
   u64 m_last_reserve_fence = 0;
   void UpdateCurrentFencePosition();
+  // Lets the GPU read the whole buffer once and waits for it.
+  void WarmUp();
   void UpdateGPUPosition();
 
   // Waits for as many fences as needed to allocate num_bytes bytes from the buffer.
