@@ -368,6 +368,12 @@ void Init(API api, Vendor vendor, Driver driver, const double version, const Fam
 // it.
 bool HasBug(Bug bug);
 
+// AMD GCN hardware gets confused when a pixel shader writes the second color of dual-source blending
+// while the pipeline does not use it, and other draws do use it: corruption and GPU hangs, see Mesa,
+// "radeonsi: only set dual source blending for MRT0". XboxUploadHeap bit 1024 writes the second
+// color only where it is needed.
+bool WantsDualSourceOnlyWhenRequired();
+
 // Overrides the current state of a bug
 void OverrideBug(Bug bug, bool new_value);
 }  // namespace DriverDetails

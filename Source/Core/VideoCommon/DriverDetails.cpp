@@ -5,6 +5,7 @@
 
 #include <map>
 
+#include "Core/Config/GraphicsSettings.h"
 #include "Core/DolphinAnalytics.h"
 
 #ifdef __APPLE__
@@ -231,6 +232,12 @@ void Init(API api, Vendor vendor, Driver driver, const double version, const Fam
       m_bugs.emplace(bug.m_bug, bug);
     }
   }
+}
+
+bool WantsDualSourceOnlyWhenRequired()
+{
+  return HasBug(BUG_BROKEN_DUAL_SOURCE_BLENDING) ||
+         (Config::Get(Config::GFX_HACK_XBOX_UPLOAD_HEAP) & 1024) != 0;
 }
 
 bool HasBug(Bug bug)
