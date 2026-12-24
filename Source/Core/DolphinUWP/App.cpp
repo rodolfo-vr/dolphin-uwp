@@ -7,6 +7,7 @@
 #include <array>
 #include <cfloat>
 #include <charconv>
+#include <cstdlib>
 #include <chrono>
 #include <cmath>
 #include <cwctype>
@@ -568,6 +569,23 @@ private:
       return;
 
     NOTICE_LOG_FMT(COMMON, "Remote control: {}", command);
+    if (command.starts_with("prof "))
+    {
+      // Sampling profiler in a DLL that only test packages carry (prof <seconds>)
+      if (const HMODULE library = LoadPackagedLibrary(L"sampler.dll", 0))
+      {
+        using RunProfiler = void (*)(int seconds, const char* output);
+        if (const auto run =
+                reinterpret_cast<RunProfiler>(GetProcAddress(library, "sampler_profile")))
+        {
+          const int seconds = std::atoi(command.c_str() + 5);
+          std::thread([run, seconds, output = File::GetUserPath(D_LOGS_IDX) + "prof-out.txt"] {
+            run(seconds, output.c_str());
+          }).detach();
+        }
+      }
+      return;
+    }
     if (command.starts_with("save ") || command.starts_with("load "))
     {
       // Savestates let a test measure every setting at the same spot.
