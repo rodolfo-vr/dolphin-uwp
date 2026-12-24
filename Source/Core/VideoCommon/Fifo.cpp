@@ -3,6 +3,7 @@
 
 #include "VideoCommon/Fifo.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstring>
 
@@ -34,7 +35,6 @@
 
 namespace Fifo
 {
-static constexpr int GPU_TIME_SLOT_SIZE = 1000;
 
 FifoManager::FifoManager(Core::System& system) : m_system{system}
 {
@@ -48,6 +48,7 @@ void FifoManager::RefreshConfig()
   m_config_sync_gpu_max_distance = Config::Get(Config::MAIN_SYNC_GPU_MAX_DISTANCE);
   m_config_sync_gpu_min_distance = Config::Get(Config::MAIN_SYNC_GPU_MIN_DISTANCE);
   m_config_sync_gpu_overclock = Config::Get(Config::MAIN_SYNC_GPU_OVERCLOCK);
+  m_time_slot = std::clamp(Config::Get(Config::MAIN_XBOX_SYNC_GPU_SLOT), 1000, 200000);
 }
 
 void FifoManager::DoState(PointerWrap& p)
@@ -433,8 +434,8 @@ void FifoManager::RunGpu()
     if (m_syncing_suspended)
     {
       m_syncing_suspended = false;
-      m_system.GetCoreTiming().ScheduleEvent(GPU_TIME_SLOT_SIZE, m_event_sync_gpu,
-                                             GPU_TIME_SLOT_SIZE);
+      m_system.GetCoreTiming().ScheduleEvent(m_time_slot, m_event_sync_gpu,
+                                             m_time_slot);
     }
   }
 }
@@ -497,8 +498,8 @@ int FifoManager::RunGpuOnCpu(int ticks)
   if (available_ticks >= 0)
     return -1;
 
-  // Always wait at least for GPU_TIME_SLOT_SIZE cycles.
-  return -available_ticks + GPU_TIME_SLOT_SIZE;
+  // Always wait at least for m_time_slot cycles.
+  return -available_ticks + m_time_slot;
 }
 
 void FifoManager::UpdateWantDeterminism(bool want)
@@ -554,13 +555,13 @@ int FifoManager::WaitForGpuThread(int ticks)
 
   // If the GPU is still sleeping, wait for a longer time
   if (now < m_config_sync_gpu_min_distance)
-    return GPU_TIME_SLOT_SIZE + m_config_sync_gpu_min_distance - now;
+    return m_time_slot + m_config_sync_gpu_min_distance - now;
 
   // Wait for GPU
   if (now >= m_config_sync_gpu_max_distance)
     m_sync_wakeup_event.Wait();
 
-  return GPU_TIME_SLOT_SIZE;
+  return m_time_slot;
 }
 
 void FifoManager::SyncGPUCallback(Core::System& system, u64 ticks, s64 cyclesLate)
@@ -588,9 +589,9 @@ void FifoManager::SyncGPUForRegisterAccess()
   SyncGPU(SyncGPUReason::Other);
 
   if (!m_system.IsDualCoreMode() || m_use_deterministic_gpu_thread)
-    RunGpuOnCpu(GPU_TIME_SLOT_SIZE);
+    RunGpuOnCpu(m_time_slot);
   else if (m_config_sync_gpu)
-    WaitForGpuThread(GPU_TIME_SLOT_SIZE);
+    WaitForGpuThread(m_time_slot);
 }
 
 // Initialize GPU - CPU thread syncing, this gives us a deterministic way to start the GPU thread.

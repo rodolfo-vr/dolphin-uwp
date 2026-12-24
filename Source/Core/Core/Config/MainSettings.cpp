@@ -219,6 +219,12 @@ const Info<bool> MAIN_PAUSE_ON_PANIC{{System::Main, "Core", "PauseOnPanic"}, fal
 const Info<int> MAIN_BB_DUMP_PORT{{System::Main, "Core", "BBDumpPort"}, -1};
 const Info<bool> MAIN_SYNC_GPU{{System::Main, "Core", "SyncGPU"}, false};
 const Info<int> MAIN_XBOX_THREAD_PLACEMENT{{System::Main, "Core", "XboxThreadPlacement"}, 0};
+// Emulated CPU cycles between two checks of the CPU - GPU distance. Every check ends the time slice of
+// the CPU, 1000 cycles cost a tenth of the CPU thread on the console.
+const Info<int> MAIN_XBOX_SYNC_GPU_SLOT{{System::Main, "Core", "XboxSyncGpuSlot"}, 1000};
+// Loads that miss the cache in a loop: "address:distance,..." in hex, the line at distance is
+// prefetched.
+const Info<std::string> MAIN_XBOX_PREFETCH{{System::Main, "Core", "XboxPrefetch"}, ""};
 const Info<bool> MAIN_XBOX_PERF_LOG{{System::Main, "Core", "XboxPerfLog"}, false};
 // Highest rate at which the real controllers are read, in Hz. 0: at every poll of the game.
 const Info<int> MAIN_XBOX_INPUT_POLL_RATE{{System::Main, "Core", "XboxInputPollRate"}, 0};

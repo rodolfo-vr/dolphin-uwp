@@ -128,6 +128,7 @@ private:
   int m_config_sync_gpu_max_distance = 0;
   int m_config_sync_gpu_min_distance = 0;
   float m_config_sync_gpu_overclock = 0.0f;
+  int m_time_slot = 1000;
 
   Core::System& m_system;
 };

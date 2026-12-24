@@ -3,6 +3,7 @@
 
 #include "Core/PowerPC/Jit64/Jit.h"
 
+#include <cstdlib>
 #include <map>
 #include <span>
 #include <sstream>
@@ -22,8 +23,11 @@
 #include "Common/HostDisassembler.h"
 #include "Common/IOFile.h"
 #include "Common/Logging/Log.h"
+#include "Common/StringUtil.h"
 #include "Common/Swap.h"
+
 #include "Common/x64ABI.h"
+#include "Core/Config/MainSettings.h"
 #include "Core/Core.h"
 #include "Core/CoreTiming.h"
 #include "Core/HLE/HLE.h"
@@ -258,6 +262,15 @@ void Jit64::Init()
   InitFastmemArena();
 
   RefreshConfig();
+
+  m_prefetch.clear();
+  for (const std::string& entry : SplitString(Config::Get(Config::MAIN_XBOX_PREFETCH), ','))
+  {
+    char* end = nullptr;
+    const u32 address = static_cast<u32>(std::strtoul(entry.c_str(), &end, 16));
+    if (*end == ':')
+      m_prefetch[address] = static_cast<s32>(std::strtol(end + 1, nullptr, 16));
+  }
 
   EnableBlockLink();
 

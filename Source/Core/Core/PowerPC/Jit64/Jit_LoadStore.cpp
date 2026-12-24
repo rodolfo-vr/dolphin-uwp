@@ -222,6 +222,16 @@ void Jit64::lXXx(UGeckoInstruction inst)
   if (update && storeAddress)
     registersInUse[RSCRATCH2] = true;
 
+  if (!m_prefetch.empty() && jo.fastmem && !jo.memcheck && !storeAddress && opAddress.IsSimpleReg())
+  {
+    // A prefetch never faults, so it may run past the end of the emulated memory
+    if (const auto entry = m_prefetch.find(js.compilerPC); entry != m_prefetch.end())
+    {
+      PREFETCH(PrefetchLevel::T0,
+               MComplex(RMEM, opAddress.GetSimpleReg(), SCALE_1, loadOffset + entry->second));
+    }
+  }
+
   SafeLoadToReg(Rd, opAddress, accessSize, loadOffset, registersInUse, signExtend);
 
   if (update && storeAddress)

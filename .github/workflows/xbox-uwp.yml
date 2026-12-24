@@ -26,7 +26,7 @@ jobs:
           $env:VCPKG_ROOT = $env:VCPKG_INSTALLATION_ROOT
           "VCPKG_ROOT=$env:VCPKG_INSTALLATION_ROOT" >> $env:GITHUB_ENV
           $m = 'Source/Core/DolphinUWP/Package.appxmanifest'
-          (Get-Content $m -Raw) -replace 'Version="1\.2\.0\.2"', "Version=`"1.2.1.$env:GITHUB_RUN_NUMBER`"" | Set-Content $m -NoNewline
+          (Get-Content $m -Raw) -replace 'Version="1\.2\.0\.2"', "Version=`"1.2.2.$env:GITHUB_RUN_NUMBER`"" | Set-Content $m -NoNewline
           cmake --preset visualstudio-release-uwp-x64 -DENABLE_LTO=ON
       - name: Build
         shell: pwsh

@@ -17,6 +17,7 @@
 // ----------
 #pragma once
 
+#include <map>
 #include <optional>
 
 #include "Common/CommonTypes.h"
@@ -301,4 +302,7 @@ private:
   const bool m_im_here_log = false;
   std::map<u32, int> m_been_here;
   std::unique_ptr<HostDisassembler> m_disassembler;
+
+  // Loads with a prefetch in front of them: address -> distance (Config::MAIN_XBOX_PREFETCH)
+  std::map<u32, s32> m_prefetch;
 };
