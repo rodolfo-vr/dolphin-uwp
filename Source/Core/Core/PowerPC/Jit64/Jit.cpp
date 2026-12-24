@@ -9,6 +9,7 @@
 #include <sstream>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include <fmt/format.h>
 #include <fmt/ostream.h>
@@ -485,10 +486,62 @@ bool Jit64::Cleanup()
 
   if (m_ppc_state.feature_flags & FEATURE_FLAG_PERFMON)
   {
+    // F-Zero GX counts all the time, and the call took an eighth of the CPU thread. The selected
+    // counters hardly ever change, so count for the current selection right here and only call the
+    // function if the selection is another one.
+    const UReg_MMCR0 mmcr0 = MMCR0(m_ppc_state);
+    const UReg_MMCR1 mmcr1 = MMCR1(m_ppc_state);
+    CMP(32, PPCSTATE_SPR(SPR_MMCR0), Imm32(mmcr0.Hex));
+    FixupBranch other_mmcr0 = J_CC(CC_NE, Jump::Near);
+    CMP(32, PPCSTATE_SPR(SPR_MMCR1), Imm32(mmcr1.Hex));
+    FixupBranch other_mmcr1 = J_CC(CC_NE, Jump::Near);
+
+    std::vector<FixupBranch> overflows;
+    const auto count = [&](int spr, u32 amount, bool interrupt) {
+      if (amount != 0)
+        ADD(32, PPCSTATE_SPR(spr), Imm32(amount));
+      if (interrupt)
+      {
+        CMP(32, PPCSTATE_SPR(spr), Imm8(0));
+        overflows.push_back(J_CC(CC_L, Jump::Near));
+      }
+    };
+    const u32 cycles = js.downcountAmount;
+    count(SPR_PMC1, mmcr0.PMC1SELECT == 1 ? cycles : 0, mmcr0.PMC1INTCONTROL != 0);
+    count(SPR_PMC2,
+          mmcr0.PMC2SELECT == 1  ? cycles :
+          mmcr0.PMC2SELECT == 11 ? js.numLoadStoreInst :
+                                   0,
+          false);
+    count(SPR_PMC3,
+          mmcr1.PMC3SELECT == 1  ? cycles :
+          mmcr1.PMC3SELECT == 11 ? js.numFloatingPointInst :
+                                   0,
+          false);
+    count(SPR_PMC4, mmcr1.PMC4SELECT == 1 ? cycles : 0, false);
+    if (mmcr0.PMCINTCONTROL)
+    {
+      for (const int spr : {SPR_PMC2, SPR_PMC3, SPR_PMC4})
+        count(spr, 0, true);
+    }
+
+    // Not in the far code: some exits are written there already
+    FixupBranch counted = J(Jump::Near);
+    if (!overflows.empty())
+    {
+      for (const FixupBranch& overflow : overflows)
+        SetJumpTarget(overflow);
+      OR(32, PPCSTATE(Exceptions), Imm32(EXCEPTION_PERFORMANCE_MONITOR));
+    }
+    FixupBranch overflowed = J(Jump::Near);
+    SetJumpTarget(other_mmcr0);
+    SetJumpTarget(other_mmcr1);
     ABI_PushRegistersAndAdjustStack({}, 0);
     ABI_CallFunctionCCCP(PowerPC::UpdatePerformanceMonitor, js.downcountAmount, js.numLoadStoreInst,
                          js.numFloatingPointInst, &m_ppc_state);
     ABI_PopRegistersAndAdjustStack({}, 0);
+    SetJumpTarget(counted);
+    SetJumpTarget(overflowed);
     did_something = true;
   }
 
