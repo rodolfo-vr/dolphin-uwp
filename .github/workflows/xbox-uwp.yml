@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   uwp:
@@ -20,6 +21,20 @@ jobs:
           $skip = 'Externals/Qt','Externals/FFmpeg-bin','Externals/gtest','Externals/libadrenotools'
           $paths = git config -f .gitmodules --get-regexp path | ForEach-Object { ($_ -split ' ')[1] } | Where-Object { $skip -notcontains $_ }
           git submodule update --init --recursive --depth 1 --jobs 8 -- $paths
+      - name: Profile data
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # pgo/run.txt: number of the run that built the counting version, pgo/*.pgc: counts from the console
+          if (Test-Path pgo/run.txt) {
+            gh run download (Get-Content pgo/run.txt).Trim() -R $env:GITHUB_REPOSITORY -D pgo/build
+            Copy-Item (Get-ChildItem -Recurse pgo/build -Filter *.pgd)[0].FullName pgo/DolphinUWP.pgd
+            $pgomgr = (Get-ChildItem 'C:/Program Files/Microsoft Visual Studio/2022/*/VC/Tools/MSVC/*/bin/Hostx64/x64/pgomgr.exe')[-1].FullName
+            $env:PATH = (Split-Path $pgomgr) + ';' + $env:PATH
+            Get-ChildItem pgo/*.pgc | ForEach-Object { & $pgomgr /merge $_.FullName pgo/DolphinUWP.pgd }
+            & $pgomgr /summary pgo/DolphinUWP.pgd | Select-Object -First 40
+          }
       - name: Configure
         shell: pwsh
         run: |
@@ -29,7 +44,7 @@ jobs:
           (Get-Content $m -Raw) -replace 'Version="1\.2\.0\.2"', "Version=`"1.2.2.$env:GITHUB_RUN_NUMBER`"" | Set-Content $m -NoNewline
           $pgo = @()
           Get-ChildItem 'C:/Program Files/Microsoft Visual Studio/2022/*/VC/Tools/MSVC/*/include/pgobootrun.h' | Get-Content | Write-Host
-          if ($env:GITHUB_REF_NAME -like '*-pgo') { $pgo = @('-DDOLPHIN_PGO=instrument') }
+          if (($env:GITHUB_REF_NAME -like '*-pgo') -and -not (Test-Path pgo/DolphinUWP.pgd)) { $pgo = @('-DDOLPHIN_PGO=instrument') }
           if (Test-Path pgo/DolphinUWP.pgd) { $pgo = @('-DDOLPHIN_PGO=use', "-DDOLPHIN_PGO_DATABASE=$env:GITHUB_WORKSPACE/pgo/DolphinUWP.pgd") }
           cmake --preset visualstudio-release-uwp-x64 -DENABLE_LTO=ON @pgo
       - name: Build
