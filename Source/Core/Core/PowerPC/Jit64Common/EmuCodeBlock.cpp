@@ -648,11 +648,16 @@ bool EmuCodeBlock::WriteToConstAddress(int accessSize, OpArg arg, u32 address,
 
     // And store it in the gather pipe
     MOV(64, R(RSCRATCH2), PPCSTATE(gather_pipe_ptr));
-    SwapAndStore(accessSize, MatR(RSCRATCH2), arg_reg);
-    ADD(64, R(RSCRATCH2), Imm8(accessSize >> 3));
-    MOV(64, PPCSTATE(gather_pipe_ptr), R(RSCRATCH2));
+    SwapAndStore(accessSize, MDisp(RSCRATCH2, m_jit.js.gatherPipePending), arg_reg);
 
     m_jit.js.fifoBytesSinceCheck += accessSize >> 3;
+    m_jit.js.gatherPipePending += accessSize >> 3;
+    // Vertices are written with many small stores in a row, move the pointer once for all of them
+    if (!m_jit.NextWriteGoesToGatherPipe())
+    {
+      ADD(64, PPCSTATE(gather_pipe_ptr), Imm8(m_jit.js.gatherPipePending));
+      m_jit.js.gatherPipePending = 0;
+    }
     return false;
   }
   else if (m_jit.jo.fastmem_arena && m_jit.m_mmu.IsOptimizableRAMAddress(address, accessSize))

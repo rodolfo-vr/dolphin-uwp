@@ -190,6 +190,9 @@ struct PowerPCState
   alignas(16) PairedSingle ps[32];
 #endif
 
+  // The bits a register was loaded with by lfs, for an stfs of the same register in the same block
+  u32 raw_single[32]{};
+
   std::array<u32, 16> sr{};  // Segment registers.
 
   // The last floating point result, as double or as single in the lower half. FPRF describes it.

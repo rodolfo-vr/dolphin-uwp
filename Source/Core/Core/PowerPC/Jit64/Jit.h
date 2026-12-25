@@ -149,6 +149,10 @@ public:
 
   void SetFPRFIfNeeded(const Gen::OpArg& xmm, bool single);
   void FlushFPRF();
+  // Whether an stfs in the rest of the block stores what this lfs is loading
+  bool IsLoadedSingleStoredAgain(int fpr) const;
+  // Whether the next instruction surely writes to the gather pipe too, with nothing in between
+  bool NextWriteGoesToGatherPipe();
   void FinalizeSingleResult(Gen::X64Reg output, const Gen::OpArg& input, bool packed = true,
                             bool duplicate = false);
   void FinalizeDoubleResult(Gen::X64Reg output, const Gen::OpArg& input);

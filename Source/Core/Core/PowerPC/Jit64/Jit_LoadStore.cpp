@@ -17,7 +17,9 @@
 #include "Core/ConfigManager.h"
 #include "Core/CoreTiming.h"
 #include "Core/Debugger/BranchWatch.h"
+#include "Core/HLE/HLE.h"
 #include "Core/HW/CPU.h"
+#include "Core/HW/GPFifo.h"
 #include "Core/HW/Memmap.h"
 #include "Core/PowerPC/Jit64/RegCache/JitRegCache.h"
 #include "Core/PowerPC/Jit64Common/Jit64PowerPCState.h"
@@ -716,4 +718,47 @@ void Jit64::eieio(UGeckoInstruction inst)
   // is incorrect (would crash NBA2K11 strap screen if we improve our FIFO detection).
   if (jo.optimizeGatherPipe && js.fifoBytesSinceCheck > 0)
     js.mustCheckFifo = true;
+}
+
+bool Jit64::NextWriteGoesToGatherPipe()
+{
+  if (js.isLastInstruction || js.instructionsLeft < 1 || js.skipInstructions != 0)
+    return false;
+  // There will be a check of the pipe or of the interrupts between the two instructions
+  if (js.fifoBytesSinceCheck >= GPFifo::GATHER_PIPE_SIZE || js.mustCheckFifo ||
+      js.fifoWriteAddresses.contains(js.op->address))
+  {
+    return false;
+  }
+  if (jo.memcheck || IsDebuggingEnabled() || bJITRegisterCacheOff || bJITLoadStoreOff ||
+      bJITLoadStoreFloatingOff)
+  {
+    return false;
+  }
+
+  const PPCAnalyst::CodeOp& next = js.op[1];
+  const UGeckoInstruction inst = next.inst;
+  if (next.skip || next.address != js.op->address + 4)
+    return false;
+  switch (inst.OPCD)
+  {
+  case 36:  // stw
+  case 38:  // stb
+  case 44:  // sth
+    break;
+  case 52:  // stfs
+  case 54:  // stfd
+    // The check for the FPU being enabled can leave the block
+    if (!js.firstFPInstructionFound)
+      return false;
+    break;
+  default:
+    return false;
+  }
+  // An update form of this instruction could still change the address register
+  if (inst.RA == 0 || !gpr.IsImm(inst.RA) || js.op->regsOut[inst.RA])
+    return false;
+  if (!m_mmu.IsOptimizableGatherPipeWrite(gpr.Imm32(inst.RA) + static_cast<s16>(inst.SIMM_16)))
+    return false;
+  return !HLE::TryReplaceFunction(m_ppc_symbol_db, next.address, PowerPC::CoreMode::JIT);
 }

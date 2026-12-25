@@ -119,12 +119,17 @@ protected:
 
     bool mustCheckFifo;
     u32 fifoBytesSinceCheck;
+    // Bytes that are in the gather pipe already, but not covered by gather_pipe_ptr yet
+    u32 gatherPipePending;
 
     PPCAnalyst::BlockStats st;
     PPCAnalyst::BlockRegStats gpa;
     PPCAnalyst::BlockRegStats fpa;
     PPCAnalyst::CodeOp* op;
     BitSet32 fpr_is_store_safe;
+    // Registers whose value is also in ppcState.raw_single
+    BitSet32 raw_single_valid;
+    bool raw_single_loaded;  // by the current instruction
 
     JitBlock* curBlock;
 

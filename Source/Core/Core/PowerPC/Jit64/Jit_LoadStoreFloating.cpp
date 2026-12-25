@@ -7,6 +7,7 @@
 #include "Common/CommonTypes.h"
 #include "Common/x64Emitter.h"
 #include "Core/PowerPC/Jit64/RegCache/JitRegCache.h"
+#include "Core/PowerPC/Jit64Common/Jit64PowerPCState.h"
 #include "Core/PowerPC/Jit64Common/Jit64Constants.h"
 
 using namespace Gen;
@@ -73,6 +74,12 @@ void Jit64::lfXXX(UGeckoInstruction inst)
 
   if (single)
   {
+    if (!jo.memcheck && IsLoadedSingleStoredAgain(d))
+    {
+      MOV(32, MDisp(RPPCSTATE, PPCSTATE_OFF_ARRAY(raw_single, d)), R(RSCRATCH));
+      js.raw_single_valid[d] = true;
+      js.raw_single_loaded = true;
+    }
     ConvertSingleToDouble(Rd, RSCRATCH, true);
   }
   else
@@ -86,6 +93,22 @@ void Jit64::lfXXX(UGeckoInstruction inst)
     RegCache::Realize(Ra);
     MOV(32, Ra, addr);
   }
+}
+
+bool Jit64::IsLoadedSingleStoredAgain(int fpr) const
+{
+  for (int i = 1; i <= js.instructionsLeft; ++i)
+  {
+    const PPCAnalyst::CodeOp& op = js.op[i];
+    const UGeckoInstruction inst = op.inst;
+    const bool stfs = inst.OPCD == 52 || inst.OPCD == 53 ||
+                      (inst.OPCD == 31 && (inst.SUBOP10 == 663 || inst.SUBOP10 == 695));
+    if (stfs && static_cast<int>(inst.RS) == fpr)
+      return true;
+    if (op.GetFregsOut()[fpr])
+      return false;
+  }
+  return false;
 }
 
 void Jit64::stfXXX(UGeckoInstruction inst)
@@ -109,7 +132,12 @@ void Jit64::stfXXX(UGeckoInstruction inst)
 
   if (single)
   {
-    if (js.fpr_is_store_safe[s] && js.op->fprIsSingle[s])
+    if (js.raw_single_valid[s])
+    {
+      // Loading and storing a single does not change it, so there is no need to convert it back
+      MOV(32, R(RSCRATCH), MDisp(RPPCSTATE, PPCSTATE_OFF_ARRAY(raw_single, s)));
+    }
+    else if (js.fpr_is_store_safe[s] && js.op->fprIsSingle[s])
     {
       RCOpArg Rs = fpr.Use(s, RCMode::Read);
       RegCache::Realize(Rs);

@@ -981,6 +981,8 @@ bool Jit64::DoJit(u32 em_address, JitBlock* b, u32 nextPC)
   js.isLastInstruction = false;
   js.blockStart = em_address;
   js.fifoBytesSinceCheck = 0;
+  js.gatherPipePending = 0;
+  js.raw_single_valid = {};
   js.mustCheckFifo = false;
   js.curBlock = b;
   js.numLoadStoreInst = 0;
@@ -1063,6 +1065,7 @@ bool Jit64::DoJit(u32 em_address, JitBlock* b, u32 nextPC)
     js.compilerPC = op.address;
     js.op = &op;
     js.fpr_is_store_safe = op.fprIsStoreSafeBeforeInst;
+    js.raw_single_loaded = false;
     js.instructionsLeft = (code_block.m_num_instructions - 1) - i;
     const GekkoOPInfo* opinfo = op.opinfo;
     js.downcountAmount += opinfo->num_cycles;
@@ -1248,6 +1251,8 @@ bool Jit64::DoJit(u32 em_address, JitBlock* b, u32 nextPC)
       }
 
       js.fpr_is_store_safe = op.fprIsStoreSafeAfterInst;
+      if (!js.raw_single_loaded)
+        js.raw_single_valid &= ~op.GetFregsOut();
 
       if (jo.memcheck && (opinfo->flags & FL_LOADSTORE))
       {
