@@ -46,6 +46,7 @@ public:
   // For comparisons: make every texture table and every copy of the pixel constants anew
   static constexpr int XBOX_NO_TABLE_CACHE = 8192;
   static constexpr int XBOX_NO_CONSTANTS_CACHE = 16384;
+  static constexpr int XBOX_NO_IDLE_FOR_PIPELINES = 32768;
 
   // Replaces the buffer by a new one. The old one is released when the GPU is done with it.
   bool Recreate();
