@@ -3,6 +3,7 @@
 
 #include "Core/PowerPC/Jit64/Jit.h"
 
+#include <array>
 #include <cmath>
 #include <limits>
 #include <optional>
@@ -1023,6 +1024,34 @@ void Jit64::fmrx(UGeckoInstruction inst)
   }
 }
 
+// CR field (internal format) for the flags of UCOMISD B, A in AH: CF bit 0 (B < A), PF bit 2 (NaN),
+// ZF bit 6 (equal). Index 0 for the plain result, the others for a merged cror.
+using CompareTable = std::array<u64, 0x48>;
+static constexpr CompareTable MakeCompareTable(int crd, int cra, int crb, bool cror)
+{
+  int output[4] = {PowerPC::CR_SO, PowerPC::CR_EQ, PowerPC::CR_GT, PowerPC::CR_LT};
+  if (cror)
+  {
+    const int dst = 3 - crd;
+    output[dst] &= ~(1 << dst);
+    output[3 - cra] |= 1 << dst;
+    output[3 - crb] |= 1 << dst;
+  }
+  CompareTable table{};
+  table[0x02] = PowerPC::ConditionRegister::PPCToInternal(output[PowerPC::CR_LT_BIT]);
+  table[0x03] = PowerPC::ConditionRegister::PPCToInternal(output[PowerPC::CR_GT_BIT]);
+  table[0x42] = PowerPC::ConditionRegister::PPCToInternal(output[PowerPC::CR_EQ_BIT]);
+  table[0x47] = PowerPC::ConditionRegister::PPCToInternal(output[PowerPC::CR_SO_BIT]);
+  return table;
+}
+alignas(64) static constexpr CompareTable s_compare = MakeCompareTable(0, 0, 0, false);
+static constexpr auto s_compare_cror = [] {
+  std::array<CompareTable, 64> tables{};
+  for (int i = 0; i < 64; ++i)
+    tables[i] = MakeCompareTable(i >> 4, (i >> 2) & 3, i & 3, true);
+  return tables;
+}();
+
 void Jit64::FloatCompare(UGeckoInstruction inst, bool upper)
 {
   bool fprf = m_fprf && js.op->wantsFPRF;
@@ -1030,7 +1059,7 @@ void Jit64::FloatCompare(UGeckoInstruction inst, bool upper)
   int a = inst.FA;
   int b = inst.FB;
   u32 crf = inst.CRFD;
-  int output[4] = {PowerPC::CR_SO, PowerPC::CR_EQ, PowerPC::CR_GT, PowerPC::CR_LT};
+  const CompareTable* table = &s_compare;
 
   // Merge neighboring fcmp and cror (the primary use of cror).
   UGeckoInstruction next = js.op[1].inst;
@@ -1041,22 +1070,12 @@ void Jit64::FloatCompare(UGeckoInstruction inst, bool upper)
   {
     js.skipInstructions = 1;
     js.downcountAmount++;
-    int dst = 3 - (next.CRBD & 3);
-    output[3 - (next.CRBD & 3)] &= ~(1 << dst);
-    output[3 - (next.CRBA & 3)] |= 1 << dst;
-    output[3 - (next.CRBB & 3)] |= 1 << dst;
+    table = &s_compare_cror[(next.CRBD & 3) << 4 | (next.CRBA & 3) << 2 | (next.CRBB & 3)];
   }
 
   RCOpArg Ra = upper ? fpr.Bind(a, RCMode::Read) : fpr.Use(a, RCMode::Read);
   RCX64Reg Rb = fpr.Bind(b, RCMode::Read);
   RegCache::Realize(Ra, Rb);
-
-  if (fprf)
-  {
-    AND(32, PPCSTATE(fpscr), Imm32(~FPCC_MASK));
-    // A result that waits for its classification only counts for the class bit from now on
-    OR(8, PPCSTATE(fprf_pending), Imm8(PowerPC::PowerPCState::FPRF_KEEP_FPCC));
-  }
 
   if (upper)
   {
@@ -1069,63 +1088,18 @@ void Jit64::FloatCompare(UGeckoInstruction inst, bool upper)
     UCOMISD(Rb, Ra);
   }
 
-  FixupBranch pNaN, pLesser, pGreater;
-  FixupBranch continue1, continue2, continue3;
-
-  if (a != b)
-  {
-    // if B > A, goto Lesser's jump target
-    pLesser = J_CC(CC_A);
-  }
-
-  // if (B != B) or (A != A), goto NaN's jump target
-  pNaN = J_CC(CC_P);
-
-  if (a != b)
-  {
-    // if B < A, goto Greater's jump target
-    // JB can't precede the NaN check because it doesn't test ZF
-    pGreater = J_CC(CC_B);
-  }
-
-  MOV(64, R(RSCRATCH),
-      Imm64(PowerPC::ConditionRegister::PPCToInternal(output[PowerPC::CR_EQ_BIT])));
+  // No branches: they are hard to predict, and four of them with their constants are a lot of code
+  LAHF();
+  MOVZX(32, 8, RSCRATCH2, R(AH));
   if (fprf)
-    OR(32, PPCSTATE(fpscr), Imm32(PowerPC::CR_EQ << FPRF_SHIFT));
-
-  continue1 = J();
-
-  SetJumpTarget(pNaN);
-  MOV(64, R(RSCRATCH),
-      Imm64(PowerPC::ConditionRegister::PPCToInternal(output[PowerPC::CR_SO_BIT])));
-  if (fprf)
-    OR(32, PPCSTATE(fpscr), Imm32(PowerPC::CR_SO << FPRF_SHIFT));
-
-  if (a != b)
   {
-    continue2 = J();
-
-    SetJumpTarget(pGreater);
-    MOV(64, R(RSCRATCH),
-        Imm64(PowerPC::ConditionRegister::PPCToInternal(output[PowerPC::CR_GT_BIT])));
-    if (fprf)
-      OR(32, PPCSTATE(fpscr), Imm32(PowerPC::CR_GT << FPRF_SHIFT));
-    continue3 = J();
-
-    SetJumpTarget(pLesser);
-    MOV(64, R(RSCRATCH),
-        Imm64(PowerPC::ConditionRegister::PPCToInternal(output[PowerPC::CR_LT_BIT])));
-    if (fprf)
-      OR(32, PPCSTATE(fpscr), Imm32(PowerPC::CR_LT << FPRF_SHIFT));
+    // PowerPCState::FlushFPRF works out the FPCC from this. A result that waits for its
+    // classification only counts for the class bit from now on.
+    MOV(8, PPCSTATE(fpcc_flags), R(RSCRATCH2));
+    OR(8, PPCSTATE(fprf_pending), Imm8(PowerPC::PowerPCState::FPRF_FPCC));
   }
-
-  SetJumpTarget(continue1);
-  if (a != b)
-  {
-    SetJumpTarget(continue2);
-    SetJumpTarget(continue3);
-  }
-
+  MOV(64, R(RSCRATCH), ImmPtr(table->data()));
+  MOV(64, R(RSCRATCH), MComplex(RSCRATCH, RSCRATCH2, SCALE_8, 0));
   MOV(64, PPCSTATE_CR(crf), R(RSCRATCH));
 }
 

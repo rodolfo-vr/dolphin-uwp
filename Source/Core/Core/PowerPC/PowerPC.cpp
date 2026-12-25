@@ -706,19 +706,20 @@ void PowerPCState::UpdateFPRFSingle(float fvalue)
 
 void PowerPCState::CalculatePendingFPRF()
 {
-  if (fprf_pending == FPRF_KEEP_FPCC)
+  if ((fprf_pending & FPRF_SINGLE) != 0)
+    fpscr.FPRF = Common::ClassifyFloat(std::bit_cast<float>(static_cast<u32>(fprf_value)));
+  else if ((fprf_pending & FPRF_DOUBLE) != 0)
+    fpscr.FPRF = Common::ClassifyDouble(std::bit_cast<double>(fprf_value));
+
+  if ((fprf_pending & FPRF_FPCC) != 0)
   {
-    // Only compare instructions since the last time, everything is in place
-    fprf_pending = FPRF_NONE;
-    return;
+    // The JIT compares B with A
+    const bool nan = (fpcc_flags & 0x04) != 0;
+    const bool equal = (fpcc_flags & 0x40) != 0;
+    const bool greater = (fpcc_flags & 0x01) != 0;
+    const u32 fpcc = nan ? CR_SO : equal ? CR_EQ : greater ? CR_GT : CR_LT;
+    fpscr.FPRF = (fpscr.FPRF & 0x10) | fpcc;
   }
-  const u32 fprf = (fprf_pending & FPRF_SINGLE) != 0 ?
-                       Common::ClassifyFloat(std::bit_cast<float>(static_cast<u32>(fprf_value))) :
-                       Common::ClassifyDouble(std::bit_cast<double>(fprf_value));
-  if ((fprf_pending & FPRF_KEEP_FPCC) != 0)
-    fpscr.FPRF = (fprf & 0x10) | (fpscr.FPRF & 0xF);
-  else
-    fpscr.FPRF = fprf;
   fprf_pending = FPRF_NONE;
 }
 

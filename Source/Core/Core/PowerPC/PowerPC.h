@@ -126,8 +126,8 @@ struct PowerPCState
     FPRF_NONE = 0,
     FPRF_SINGLE = 1,
     FPRF_DOUBLE = 2,
-    // A compare instruction has set the lower four bits since then, only the class bit is missing
-    FPRF_KEEP_FPCC = 4,
+    // A compare instruction came after that: the lower four bits come from fpcc_flags
+    FPRF_FPCC = 4,
   };
 
   u32 pc = 0;  // program counter
@@ -173,6 +173,9 @@ struct PowerPCState
 
   // Not yet calculated FPSCR[FPRF], see FlushFPRF: which kind of value is waiting in fprf_value.
   u8 fprf_pending = FPRF_NONE;
+
+  // Host flags (as from LAHF) of the last floating point compare
+  u8 fpcc_flags = 0;
 
   // Reservation monitor for lwarx and its friend stwcxd.
   bool reserve;
