@@ -32,6 +32,7 @@ jobs:
             Copy-Item (Get-ChildItem -Recurse pgo/build -Filter *.pgd)[0].FullName pgo/DolphinUWP.pgd
             $pgomgr = (Get-ChildItem 'C:/Program Files/Microsoft Visual Studio/2022/*/VC/Tools/MSVC/*/bin/Hostx64/x64/pgomgr.exe')[-1].FullName
             $env:PATH = (Split-Path $pgomgr) + ';' + $env:PATH
+            Expand-Archive pgo/pgc.zip pgo
             Get-ChildItem pgo/*.pgc | ForEach-Object { & $pgomgr /merge $_.FullName pgo/DolphinUWP.pgd }
             & $pgomgr /summary pgo/DolphinUWP.pgd | Select-Object -First 40
           }
