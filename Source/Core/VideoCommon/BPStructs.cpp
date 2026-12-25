@@ -35,6 +35,7 @@
 #include "VideoCommon/TMEM.h"
 #include "VideoCommon/TextureCacheBase.h"
 #include "VideoCommon/TextureDecoder.h"
+#include "VideoCommon/VertexManagerBase.h"
 #include "VideoCommon/VideoBackendBase.h"
 #include "VideoCommon/VideoCommon.h"
 #include "VideoCommon/VideoConfig.h"
@@ -94,6 +95,12 @@ static void BPWritten(PixelShaderManager& pixel_shader_manager, XFStateManager& 
 
   ((u32*)&bpmem)[bp.address] = bp.newvalue;
 
+  // Texture registers, texture sizes and TEV colors do not take part in the choice of the shaders
+  const bool constant_only = (bp.address & 0xc0) == 0x80 || (bp.address & 0xf0) == 0x30 ||
+                             (bp.address & 0xf8) == 0xe0;
+  if (!constant_only)
+    g_vertex_manager->SetShaderUidsChanged();
+
   switch (bp.address)
   {
   case BPMEM_GENMODE:  // Set the Generation Mode
@@ -109,6 +116,9 @@ static void BPWritten(PixelShaderManager& pixel_shader_manager, XFStateManager& 
     // Only call SetGenerationMode when cull mode changes.
     if (bp.changes & 0xC000)
       SetGenerationMode();
+
+    if (bpmem.genMode.zfreeze)
+      g_vertex_manager->OnZFreezeEnabled();
     return;
   case BPMEM_IND_MTXA:  // Index Matrix Changed
   case BPMEM_IND_MTXB:

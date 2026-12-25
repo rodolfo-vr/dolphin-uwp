@@ -248,7 +248,13 @@ void LoadXFReg(u16 base_address, u8 transfer_size, const u8* data)
       const u32 value = Common::swap32(data);
 
       XFRegWritten(system, xf_state_manager, address, value);
-      ((u32*)&xfmem)[address] = value;
+      if (((u32*)&xfmem)[address] != value)
+      {
+        ((u32*)&xfmem)[address] = value;
+        // Everything but viewport and projection
+        if (address < XFMEM_SETVIEWPORT || address >= XFMEM_SETPROJECTION + 7)
+          g_vertex_manager->SetShaderUidsChanged();
+      }
 
       data += 4;
     }

@@ -227,10 +227,9 @@ void VertexManager::UpdatePixelShaderConstants()
   auto& system = Core::System::GetInstance();
   auto& pixel_shader_manager = system.GetPixelShaderManager();
 
-  if (!ReserveConstantStorage())
+  if (!pixel_shader_manager.dirty || !ReserveConstantStorage())
     return;
 
-  if (pixel_shader_manager.dirty)
   {
     Gfx::GetInstance()->SetConstantBuffer(0, m_uniform_stream_buffer.GetCurrentGPUPointer());
     std::memcpy(m_uniform_stream_buffer.GetCurrentHostPointer(), &pixel_shader_manager.constants,
@@ -246,10 +245,9 @@ void VertexManager::UpdateCustomShaderConstants()
   auto& system = Core::System::GetInstance();
   auto& pixel_shader_manager = system.GetPixelShaderManager();
 
-  if (!ReserveConstantStorage())
+  if (!pixel_shader_manager.custom_constants_dirty || !ReserveConstantStorage())
     return;
 
-  if (pixel_shader_manager.custom_constants_dirty)
   {
     Gfx::GetInstance()->SetConstantBuffer(2, m_uniform_stream_buffer.GetCurrentGPUPointer());
     std::memcpy(m_uniform_stream_buffer.GetCurrentHostPointer(),

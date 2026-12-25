@@ -425,6 +425,7 @@ int RunVertices(int vtx_attr_group, OpcodeDecoder::Primitive primitive, int coun
 
       s_current_vtx_fmt = loader->m_native_vertex_format;
       g_current_components = loader->m_native_components;
+      g_vertex_manager->SetShaderUidsChanged();
       auto& system = Core::System::GetInstance();
       auto& vertex_shader_manager = system.GetVertexShaderManager();
       vertex_shader_manager.SetVertexFormat(loader->m_native_components,

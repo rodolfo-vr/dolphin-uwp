@@ -127,11 +127,18 @@ public:
   void SetRasterizationStateChanged() { m_rasterization_state_changed = true; }
   void SetDepthStateChanged() { m_depth_state_changed = true; }
   void SetBlendingStateChanged() { m_blending_state_changed = true; }
+  // Something the shader UIDs are made of is different: vertex format, most of the BP and XF
+  // registers. Textures, matrices and colors are not part of them.
+  void SetShaderUidsChanged() { m_shader_uids_changed = true; }
   void InvalidatePipelineObject()
   {
     m_current_pipeline_object = nullptr;
     m_pipeline_config_changed = true;
+    m_shader_uids_changed = true;
   }
+
+  // The game turns on z-freeze: the slope of the last triangle is needed from now on
+  void OnZFreezeEnabled();
 
   // Utility pipeline drawing (e.g. EFB copies, post-processing, UI).
   virtual void UploadUtilityUniforms(const void* uniforms, u32 uniforms_size);
@@ -208,6 +215,9 @@ protected:
   const AbstractPipeline* m_current_pipeline_object = nullptr;
   PrimitiveType m_current_primitive_type = PrimitiveType::Points;
   bool m_pipeline_config_changed = true;
+  bool m_shader_uids_changed = true;
+  bool m_shader_uids_bounding_box = false;
+  bool m_zslope_needed = false;
   bool m_rasterization_state_changed = true;
   bool m_depth_state_changed = true;
   bool m_blending_state_changed = true;

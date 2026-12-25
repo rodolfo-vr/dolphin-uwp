@@ -181,5 +181,14 @@ private:
     bool using_integer_rtv = false;
   } m_state;
   u32 m_dirty_bits = DirtyState_All;
+
+  // Texture tables of the current command list, see UpdateSRVDescriptorTable
+  struct SRVTable
+  {
+    u64 command_list = ~u64{0};
+    std::array<D3D12_CPU_DESCRIPTOR_HANDLE, VideoCommon::MAX_PIXEL_SHADER_SAMPLERS> textures = {};
+    D3D12_GPU_DESCRIPTOR_HANDLE gpu_handle = {};
+  };
+  std::array<SRVTable, 256> m_srv_tables;
 };
 }  // namespace DX12

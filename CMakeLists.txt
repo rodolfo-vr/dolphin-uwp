@@ -311,6 +311,11 @@ if(MSVC)
   # Enforce strict volatile semantics as per ISO C++
   add_compile_options(/volatile:iso)
 
+  if(CMAKE_SYSTEM_NAME STREQUAL "WindowsStore")
+    # The Xbox One has AVX, but not AVX2
+    add_compile_options(/arch:AVX)
+  endif()
+
   # Use 'precise' floating point model
   add_compile_options(/fp:precise)
 

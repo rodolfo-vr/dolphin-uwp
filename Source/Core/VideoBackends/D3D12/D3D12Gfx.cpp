@@ -4,6 +4,7 @@
 #include "VideoBackends/D3D12/D3D12Gfx.h"
 
 #include <chrono>
+#include <cstring>
 
 #include "Common/FileUtil.h"
 #include "Common/IOFile.h"
@@ -748,6 +749,21 @@ bool Gfx::UpdateSRVDescriptorTable()
 {
   static constexpr std::array<UINT, VideoCommon::MAX_PIXEL_SHADER_SAMPLERS> src_sizes = {
       1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
+  // Games go back and forth between a few textures, hundreds of times per frame. A table of the
+  // current command list with the same textures can be used again.
+  const u64 command_list = g_dx_context->GetCurrentFenceValue();
+  u64 hash = 0;
+  for (const D3D12_CPU_DESCRIPTOR_HANDLE& handle : m_state.textures)
+    hash = (hash ^ handle.ptr) * 0x9E3779B97F4A7C15;
+  SRVTable& table = m_srv_tables[(hash >> 48) % m_srv_tables.size()];
+  if (table.command_list == command_list &&
+      std::memcmp(table.textures.data(), m_state.textures.data(), sizeof(table.textures)) == 0)
+  {
+    m_state.srv_descriptor_base = table.gpu_handle;
+    m_dirty_bits = (m_dirty_bits & ~DirtyState_Textures) | DirtyState_SRV_Descriptor;
+    return true;
+  }
+
   DescriptorHandle dst_base_handle;
   const UINT dst_handle_sizes = VideoCommon::MAX_PIXEL_SHADER_SAMPLERS;
   if (!g_dx_context->GetDescriptorAllocator()->Allocate(VideoCommon::MAX_PIXEL_SHADER_SAMPLERS,
@@ -758,6 +774,7 @@ bool Gfx::UpdateSRVDescriptorTable()
       1, &dst_base_handle.cpu_handle, &dst_handle_sizes, VideoCommon::MAX_PIXEL_SHADER_SAMPLERS,
       m_state.textures.data(), src_sizes.data(), D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
   m_state.srv_descriptor_base = dst_base_handle.gpu_handle;
+  table = {command_list, m_state.textures, dst_base_handle.gpu_handle};
   m_dirty_bits = (m_dirty_bits & ~DirtyState_Textures) | DirtyState_SRV_Descriptor;
   return true;
 }

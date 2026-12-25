@@ -165,6 +165,7 @@ DataReader VertexManagerBase::PrepareForAdditionalData(OpcodeDecoder::Primitive 
     // Have to update the rasterization state for point/line cull modes.
     m_current_primitive_type = new_primitive_type;
     SetRasterizationStateChanged();
+    SetShaderUidsChanged();
   }
 
   u32 remaining_indices = GetRemainingIndices(primitive);
@@ -598,8 +599,10 @@ void VertexManagerBase::Flush()
   vertex_shader_manager.SetConstants(texture_names, xf_state_manager);
   if (!bpmem.genMode.zfreeze)
   {
+    // Games that never use z-freeze do not need the slope
     // Must be done after VertexShaderManager::SetConstants()
-    CalculateZSlope(VertexLoaderManager::GetCurrentVertexFormat());
+    if (m_zslope_needed)
+      CalculateZSlope(VertexLoaderManager::GetCurrentVertexFormat());
   }
   else if (m_zslope.dirty && !m_cull_all)  // or apply any dirty ZSlopes
   {
@@ -662,6 +665,9 @@ void VertexManagerBase::DoState(PointerWrap& p)
     Flush();
   }
 
+  m_shader_uids_changed = true;
+  if (bpmem.genMode.zfreeze)
+    m_zslope_needed = true;
   p.Do(m_zslope);
   p.Do(VertexLoaderManager::normal_cache);
   p.Do(VertexLoaderManager::tangent_cache);
@@ -734,6 +740,17 @@ void VertexManagerBase::CalculateZSlope(NativeVertexFormat* format)
   m_zslope.dirty = true;
 }
 
+void VertexManagerBase::OnZFreezeEnabled()
+{
+  if (m_zslope_needed)
+    return;
+  m_zslope_needed = true;
+
+  // The last draw has been flushed already, its vertices are still in the cache
+  if (NativeVertexFormat* const format = VertexLoaderManager::GetCurrentVertexFormat())
+    CalculateZSlope(format);
+}
+
 void VertexManagerBase::CalculateNormals(NativeVertexFormat* format)
 {
   const PortableVertexDeclaration vert_decl = format->GetVertexDeclaration();
@@ -773,37 +790,45 @@ void VertexManagerBase::CalculateNormals(NativeVertexFormat* format)
 
 void VertexManagerBase::UpdatePipelineConfig()
 {
-  NativeVertexFormat* vertex_format = VertexLoaderManager::GetCurrentVertexFormat();
-  if (vertex_format != m_current_pipeline_config.vertex_format)
+  // Nothing of this depends on the textures, and many games change only those from draw to draw
+  const bool bounding_box = g_bounding_box->IsEnabled();
+  if (m_shader_uids_changed || bounding_box != m_shader_uids_bounding_box)
   {
-    m_current_pipeline_config.vertex_format = vertex_format;
-    m_current_uber_pipeline_config.vertex_format =
-        VertexLoaderManager::GetUberVertexFormat(vertex_format->GetVertexDeclaration());
-    m_pipeline_config_changed = true;
-  }
+    m_shader_uids_changed = false;
+    m_shader_uids_bounding_box = bounding_box;
 
-  VertexShaderUid vs_uid = GetVertexShaderUid();
-  if (vs_uid != m_current_pipeline_config.vs_uid)
-  {
-    m_current_pipeline_config.vs_uid = vs_uid;
-    m_current_uber_pipeline_config.vs_uid = UberShader::GetVertexShaderUid();
-    m_pipeline_config_changed = true;
-  }
+    NativeVertexFormat* vertex_format = VertexLoaderManager::GetCurrentVertexFormat();
+    if (vertex_format != m_current_pipeline_config.vertex_format)
+    {
+      m_current_pipeline_config.vertex_format = vertex_format;
+      m_current_uber_pipeline_config.vertex_format =
+          VertexLoaderManager::GetUberVertexFormat(vertex_format->GetVertexDeclaration());
+      m_pipeline_config_changed = true;
+    }
 
-  PixelShaderUid ps_uid = GetPixelShaderUid();
-  if (ps_uid != m_current_pipeline_config.ps_uid)
-  {
-    m_current_pipeline_config.ps_uid = ps_uid;
-    m_current_uber_pipeline_config.ps_uid = UberShader::GetPixelShaderUid();
-    m_pipeline_config_changed = true;
-  }
+    VertexShaderUid vs_uid = GetVertexShaderUid();
+    if (vs_uid != m_current_pipeline_config.vs_uid)
+    {
+      m_current_pipeline_config.vs_uid = vs_uid;
+      m_current_uber_pipeline_config.vs_uid = UberShader::GetVertexShaderUid();
+      m_pipeline_config_changed = true;
+    }
 
-  GeometryShaderUid gs_uid = GetGeometryShaderUid(GetCurrentPrimitiveType());
-  if (gs_uid != m_current_pipeline_config.gs_uid)
-  {
-    m_current_pipeline_config.gs_uid = gs_uid;
-    m_current_uber_pipeline_config.gs_uid = gs_uid;
-    m_pipeline_config_changed = true;
+    PixelShaderUid ps_uid = GetPixelShaderUid();
+    if (ps_uid != m_current_pipeline_config.ps_uid)
+    {
+      m_current_pipeline_config.ps_uid = ps_uid;
+      m_current_uber_pipeline_config.ps_uid = UberShader::GetPixelShaderUid();
+      m_pipeline_config_changed = true;
+    }
+
+    GeometryShaderUid gs_uid = GetGeometryShaderUid(GetCurrentPrimitiveType());
+    if (gs_uid != m_current_pipeline_config.gs_uid)
+    {
+      m_current_pipeline_config.gs_uid = gs_uid;
+      m_current_uber_pipeline_config.gs_uid = gs_uid;
+      m_pipeline_config_changed = true;
+    }
   }
 
   if (m_rasterization_state_changed)
