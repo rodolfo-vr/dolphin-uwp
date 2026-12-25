@@ -30,6 +30,14 @@ bool DescriptorAllocator::Create(ID3D12Device* device, D3D12_DESCRIPTOR_HEAP_TYP
   return true;
 }
 
+void DescriptorAllocator::Fill(ID3D12Device* device, D3D12_CPU_DESCRIPTOR_HANDLE source)
+{
+  const D3D12_DESCRIPTOR_HEAP_TYPE type = m_descriptor_heap->GetDesc().Type;
+  D3D12_CPU_DESCRIPTOR_HANDLE handle = m_heap_base_cpu;
+  for (u32 i = 0; i < m_num_descriptors; i++, handle.ptr += m_descriptor_increment_size)
+    device->CopyDescriptorsSimple(1, handle, source, type);
+}
+
 bool DescriptorAllocator::Allocate(u32 num_handles, DescriptorHandle* out_base_handle)
 {
   if ((m_current_offset + num_handles) > m_num_descriptors)

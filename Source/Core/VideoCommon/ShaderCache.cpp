@@ -389,7 +389,6 @@ void ShaderCache::LoadCaches()
 
 void ShaderCache::ClearCaches()
 {
-  m_duplicate_pipelines.clear();
   ClearPipelineCache(m_gx_pipeline_cache, m_gx_pipeline_disk_cache);
   ClearShaderCache(m_vs_cache);
   ClearShaderCache(m_gs_cache);
@@ -747,8 +746,6 @@ const AbstractPipeline* ShaderCache::InsertGXPipeline(const GXPipelineUid& confi
 {
   auto& entry = m_gx_pipeline_cache[config];
   entry.second = false;
-  if (entry.first && pipeline)
-    m_duplicate_pipelines.push_back(std::move(pipeline));
   if (!entry.first && pipeline)
   {
     entry.first = std::move(pipeline);
@@ -775,8 +772,6 @@ ShaderCache::InsertGXUberPipeline(const GXUberPipelineUid& config,
 {
   auto& entry = m_gx_uber_pipeline_cache[config];
   entry.second = false;
-  if (entry.first && pipeline)
-    m_duplicate_pipelines.push_back(std::move(pipeline));
   if (!entry.first && pipeline)
   {
     entry.first = std::move(pipeline);

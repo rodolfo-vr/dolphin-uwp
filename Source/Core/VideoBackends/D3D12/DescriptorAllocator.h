@@ -21,6 +21,9 @@ public:
 
   bool Create(ID3D12Device* device, D3D12_DESCRIPTOR_HEAP_TYPE type, u32 num_descriptors);
 
+  // Writes one descriptor to all places of the heap.
+  void Fill(ID3D12Device* device, D3D12_CPU_DESCRIPTOR_HANDLE source);
+
   bool Allocate(u32 num_handles, DescriptorHandle* out_base_handle);
   void Reset();
 

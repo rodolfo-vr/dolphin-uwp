@@ -24,6 +24,7 @@
 #include "VideoBackends/D3D12/D3D12StreamBuffer.h"
 #include "VideoBackends/D3D12/DescriptorHeapManager.h"
 #include "VideoCommon/FramebufferManager.h"
+#include "VideoCommon/RenderState.h"
 #include "VideoCommon/VideoConfig.h"
 
 namespace DX12
@@ -522,6 +523,16 @@ bool DXContext::CreateCommandLists()
         !res.sampler_allocator.Create(m_device.Get()))
     {
       return false;
+    }
+
+    // The GPU of the Xbox One S hangs now and then in the first seconds of a game, only as long as
+    // the memory of these heaps has not been written once. Valid descriptors everywhere from the start.
+    if (!(Config::Get(Config::GFX_HACK_XBOX_UPLOAD_HEAP) & StreamBuffer::XBOX_NO_DESCRIPTOR_FILL))
+    {
+      res.descriptor_allocator.Fill(m_device.Get(), m_null_srv_descriptor.cpu_handle);
+      D3D12_CPU_DESCRIPTOR_HANDLE sampler;
+      if (m_sampler_heap_manager.Lookup(RenderState::GetPointSamplerState(), &sampler))
+        res.sampler_allocator.Fill(m_device.Get(), sampler);
     }
   }
 
