@@ -36,6 +36,14 @@ public:
   void CheckGatherPipe();
   void FastCheckGatherPipe();
 
+  // Fast way for the blocks that go to the same FIFO one after the other: they are written to memory
+  // at once, but the pointers and the GPU thread only hear about several of them together. Whoever
+  // looks at the pointers calls PublishBursts first, whoever changes them or the way the FIFOs are
+  // linked calls EndBursts. CPU thread only.
+  void SetBurstBatch(u32 blocks) { m_burst_limit = blocks * GATHER_PIPE_SIZE; }
+  void PublishBursts();
+  void EndBursts();
+
   bool IsBNE() const;
 
   // Write
@@ -53,11 +61,19 @@ public:
   void FastWrite64(u64 value);
 
 private:
+  void StartBursts();
+
   size_t GetGatherPipeCount();
   void SetGatherPipeCount(size_t size);
 
   // More room for the fastmodes
   alignas(GATHER_PIPE_SIZE) u8 m_gather_pipe[GATHER_PIPE_EXTRA_SIZE]{};
+
+  u8* m_burst_ptr = nullptr;
+  u32 m_burst_blocks_left = 0;  // until the pointer has to go back to the start, 0 = the slow way
+  u32 m_burst_pending = 0;      // bytes in memory the pointers do not cover yet
+  u32 m_burst_limit = GATHER_PIPE_SIZE;
+  bool m_burst_linked = false;
 
   Core::System& m_system;
 };

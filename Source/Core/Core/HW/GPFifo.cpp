@@ -45,6 +45,11 @@ void GPFifoManager::SetGatherPipeCount(size_t size)
 
 void GPFifoManager::DoState(PointerWrap& p)
 {
+  if (p.IsReadMode())
+    m_burst_pending = m_burst_blocks_left = 0;
+  else
+    EndBursts();
+
   p.Do(m_gather_pipe);
   u32 pipe_count = static_cast<u32>(GetGatherPipeCount());
   p.Do(pipe_count);
@@ -53,6 +58,7 @@ void GPFifoManager::DoState(PointerWrap& p)
 
 void GPFifoManager::Init()
 {
+  m_burst_pending = m_burst_blocks_left = 0;
   ResetGatherPipe();
   m_system.GetPPCState().gather_pipe_base_ptr = m_gather_pipe;
   memset(m_gather_pipe, 0, sizeof(m_gather_pipe));
@@ -84,18 +90,24 @@ void GPFifoManager::ResetGatherPipe()
 
 void GPFifoManager::UpdateGatherPipe()
 {
-  auto& system = m_system;
-  auto& memory = system.GetMemory();
-  auto& processor_interface = system.GetProcessorInterface();
-
   size_t pipe_count = GetGatherPipeCount();
-  size_t processed;
-  for (processed = 0; pipe_count >= GATHER_PIPE_SIZE; processed += GATHER_PIPE_SIZE)
+  const u8* source = m_gather_pipe;
+  for (; pipe_count >= GATHER_PIPE_SIZE; pipe_count -= GATHER_PIPE_SIZE, source += GATHER_PIPE_SIZE)
   {
+    if (m_burst_blocks_left != 0)
+    {
+      std::memcpy(m_burst_ptr, source, GATHER_PIPE_SIZE);
+      m_burst_ptr += GATHER_PIPE_SIZE;
+      m_burst_pending += GATHER_PIPE_SIZE;
+      if (--m_burst_blocks_left == 0 || m_burst_pending >= m_burst_limit)
+        PublishBursts();
+      continue;
+    }
+
     // copy the GatherPipe
-    memory.CopyToEmu(processor_interface.m_fifo_cpu_write_pointer, m_gather_pipe + processed,
-                     GATHER_PIPE_SIZE);
-    pipe_count -= GATHER_PIPE_SIZE;
+    auto& processor_interface = m_system.GetProcessorInterface();
+    m_system.GetMemory().CopyToEmu(processor_interface.m_fifo_cpu_write_pointer, source,
+                                   GATHER_PIPE_SIZE);
 
     // increase the CPUWritePointer
     if (processor_interface.m_fifo_cpu_write_pointer == processor_interface.m_fifo_cpu_end)
@@ -103,12 +115,62 @@ void GPFifoManager::UpdateGatherPipe()
     else
       processor_interface.m_fifo_cpu_write_pointer += GATHER_PIPE_SIZE;
 
-    system.GetCommandProcessor().GatherPipeBursted();
+    m_system.GetCommandProcessor().GatherPipeBursted();
+
+    if (m_burst_limit > GATHER_PIPE_SIZE)
+      StartBursts();
   }
 
-  // move back the spill bytes
-  memmove(m_gather_pipe, m_gather_pipe + processed, pipe_count);
+  // Move back the spill bytes. There are less than 32 of them and room for more behind them.
+  if (source != m_gather_pipe)
+  {
+    static_assert(GATHER_PIPE_EXTRA_SIZE >= 2 * GATHER_PIPE_SIZE);
+    u8 spill[GATHER_PIPE_SIZE];
+    if (source <= m_gather_pipe + sizeof(m_gather_pipe) - GATHER_PIPE_SIZE)
+    {
+      std::memcpy(spill, source, GATHER_PIPE_SIZE);
+      std::memcpy(m_gather_pipe, spill, GATHER_PIPE_SIZE);
+    }
+  }
   SetGatherPipeCount(pipe_count);
+}
+
+void GPFifoManager::StartBursts()
+{
+  const auto& processor_interface = m_system.GetProcessorInterface();
+  const u32 start = processor_interface.m_fifo_cpu_write_pointer;
+  const u32 end = processor_interface.m_fifo_cpu_end;
+  if (start < processor_interface.m_fifo_cpu_base || start >= end)
+    return;
+
+  bool linked;
+  if (!m_system.GetCommandProcessor().CanBatchBursts(&linked))
+    return;
+
+  u8* const ptr = m_system.GetMemory().GetPointerForRange(start, end - start);
+  if (!ptr)
+    return;
+
+  m_burst_ptr = ptr;
+  m_burst_linked = linked;
+  // The block at the end address itself still belongs to the FIFO, the slow way does that one
+  m_burst_blocks_left = (end - start) / GATHER_PIPE_SIZE;
+}
+
+void GPFifoManager::PublishBursts()
+{
+  if (m_burst_pending == 0)
+    return;
+  const u32 bytes = m_burst_pending;
+  m_burst_pending = 0;
+  m_system.GetProcessorInterface().m_fifo_cpu_write_pointer += bytes;
+  m_system.GetCommandProcessor().BurstsWritten(m_burst_linked ? bytes : 0);
+}
+
+void GPFifoManager::EndBursts()
+{
+  PublishBursts();
+  m_burst_blocks_left = 0;
 }
 
 void GPFifoManager::FastCheckGatherPipe()

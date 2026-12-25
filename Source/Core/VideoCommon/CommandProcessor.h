@@ -172,6 +172,9 @@ public:
   void SetCPStatusFromGPU();
   void SetCPStatusFromCPU();
   void GatherPipeBursted();
+  // Whether blocks for the current FIFO may be reported several at once with BurstsWritten
+  bool CanBatchBursts(bool* linked) const;
+  void BurstsWritten(u32 linked_bytes);
   void UpdateInterrupts(u64 userdata);
   void UpdateInterruptsFromVideoBackend(u64 userdata);
 

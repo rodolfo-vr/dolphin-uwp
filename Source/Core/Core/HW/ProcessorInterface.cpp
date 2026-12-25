@@ -90,6 +90,7 @@ void ProcessorInterfaceManager::RegisterMMIO(MMIO::Mapping* mmio, u32 base)
 
   mmio->Register(base | PI_FIFO_BASE, MMIO::DirectRead<u32>(&m_fifo_cpu_base),
                  MMIO::ComplexWrite<u32>([](Core::System& system, u32, u32 val) {
+                   system.GetGPFifo().EndBursts();
                    u32 mask = CommandProcessor::GetPhysicalAddressMask(system.IsWii()) & 0xFFFFFFE0;
                    auto& processor_interface = system.GetProcessorInterface();
                    processor_interface.m_fifo_cpu_base = val & mask;
@@ -97,13 +98,18 @@ void ProcessorInterfaceManager::RegisterMMIO(MMIO::Mapping* mmio, u32 base)
 
   mmio->Register(base | PI_FIFO_END, MMIO::DirectRead<u32>(&m_fifo_cpu_end),
                  MMIO::ComplexWrite<u32>([](Core::System& system, u32, u32 val) {
+                   system.GetGPFifo().EndBursts();
                    u32 mask = CommandProcessor::GetPhysicalAddressMask(system.IsWii()) & 0xFFFFFFE0;
                    auto& processor_interface = system.GetProcessorInterface();
                    processor_interface.m_fifo_cpu_end = val & mask;
                  }));
 
-  mmio->Register(base | PI_FIFO_WPTR, MMIO::DirectRead<u32>(&m_fifo_cpu_write_pointer),
+  mmio->Register(base | PI_FIFO_WPTR, MMIO::ComplexRead<u32>([](Core::System& system, u32) {
+                   system.GetGPFifo().PublishBursts();
+                   return system.GetProcessorInterface().m_fifo_cpu_write_pointer;
+                 }),
                  MMIO::ComplexWrite<u32>([](Core::System& system, u32, u32 val) {
+                   system.GetGPFifo().EndBursts();
                    u32 mask = CommandProcessor::GetPhysicalAddressMask(system.IsWii()) & 0xFFFFFFE0;
                    auto& processor_interface = system.GetProcessorInterface();
                    processor_interface.m_fifo_cpu_write_pointer = val & mask;
@@ -116,6 +122,7 @@ void ProcessorInterfaceManager::RegisterMMIO(MMIO::Mapping* mmio, u32 base)
                    if ((val & 1) != 0)
                    {
                      // TODO: Is this still necessary now that we reset the CP registers?
+                     system.GetGPFifo().EndBursts();
                      system.GetGPFifo().ResetGatherPipe();
 
                      // Reset some CP registers. This may trigger an ad-hoc GPU time slice.

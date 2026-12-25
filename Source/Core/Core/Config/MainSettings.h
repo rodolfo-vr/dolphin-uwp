@@ -125,7 +125,7 @@ extern const Info<bool> MAIN_SYNC_GPU;
 extern const Info<int> MAIN_XBOX_THREAD_PLACEMENT;
 extern const Info<int> MAIN_XBOX_SYNC_GPU_SLOT;
 extern const Info<int> MAIN_XBOX_FIFO_BATCH;
-extern const Info<int> MAIN_XBOX_WAKE_BATCH;
+extern const Info<int> MAIN_XBOX_BURST_BATCH;
 extern const Info<std::string> MAIN_XBOX_PREFETCH;
 extern const Info<bool> MAIN_XBOX_PERF_LOG;
 extern const Info<int> MAIN_XBOX_INPUT_POLL_RATE;

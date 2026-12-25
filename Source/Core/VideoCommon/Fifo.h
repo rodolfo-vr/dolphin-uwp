@@ -70,8 +70,6 @@ public:
 
   void FlushGpu();
   void RunGpu();
-  // For one more block in the FIFO: wakes the GPU thread when enough of them are waiting
-  void RunGpuForBurst();
   // Hands over what is waiting. Called at the end of every time slice and before any wait.
   void FlushBursts();
   void GpuMaySleep();
@@ -134,10 +132,6 @@ private:
   float m_config_sync_gpu_overclock = 0.0f;
   int m_time_slot = 1000;
   u32 m_fifo_batch = 1;
-  u32 m_wake_batch = 1;
-  u32 m_bursts_waiting = 0;                       // CPU thread only
-  bool m_drawn_since_flush = false;               // GPU thread only
-  alignas(64) std::atomic<bool> m_drain = false;  // The GPU thread shall empty the FIFO
 
   Core::System& m_system;
 };

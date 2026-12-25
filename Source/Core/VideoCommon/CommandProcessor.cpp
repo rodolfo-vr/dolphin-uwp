@@ -158,8 +158,16 @@ void CommandProcessorManager::RegisterMMIO(MMIO::Mapping* mmio, u32 base)
 
   for (auto& mapped_var : directly_mapped_vars)
   {
-    mmio->Register(base | mapped_var.addr, MMIO::DirectRead<u16>(mapped_var.ptr),
-                   MMIO::DirectWrite<u16>(mapped_var.ptr, mapped_var.wmask));
+    mmio->Register(base | mapped_var.addr,
+                   MMIO::ComplexRead<u16>([ptr = mapped_var.ptr](Core::System& system_, u32) {
+                     system_.GetGPFifo().PublishBursts();
+                     return *ptr;
+                   }),
+                   MMIO::ComplexWrite<u16>([ptr = mapped_var.ptr, wmask = mapped_var.wmask](
+                                               Core::System& system_, u32, u16 val) {
+                     system_.GetGPFifo().EndBursts();
+                     *ptr = val & wmask;
+                   }));
   }
 
   // Timing and metrics MMIOs are stubbed with fixed values.
@@ -201,6 +209,7 @@ void CommandProcessorManager::RegisterMMIO(MMIO::Mapping* mmio, u32 base)
   mmio->Register(base | CTRL_REGISTER, MMIO::DirectRead<u16>(&m_cp_ctrl_reg.Hex),
                  MMIO::ComplexWrite<u16>([](Core::System& system_, u32, u16 val) {
                    auto& cp = system_.GetCommandProcessor();
+                   system_.GetGPFifo().EndBursts();
                    UCPCtrlReg tmp(val & 0x3F);
                    cp.m_cp_ctrl_reg.Hex = tmp.Hex;
                    cp.SetCpControlRegister();
@@ -210,6 +219,7 @@ void CommandProcessorManager::RegisterMMIO(MMIO::Mapping* mmio, u32 base)
   mmio->Register(base | CLEAR_REGISTER, MMIO::Constant<u16>(0),
                  MMIO::ComplexWrite<u16>([](Core::System& system_, u32, u16 val) {
                    auto& cp = system_.GetCommandProcessor();
+                   system_.GetGPFifo().EndBursts();
                    UCPClearReg tmp(val);
                    cp.m_cp_clear_reg.Hex = tmp.Hex;
                    cp.SetCpClearRegister();
@@ -232,6 +242,7 @@ void CommandProcessorManager::RegisterMMIO(MMIO::Mapping* mmio, u32 base)
   {
     fifo_rw_distance_lo_r = MMIO::ComplexRead<u16>([](Core::System& system_, u32) {
       const auto& fifo_ = system_.GetCommandProcessor().GetFifo();
+      system_.GetGPFifo().PublishBursts();
       if (fifo_.CPWritePointer.load(std::memory_order_relaxed) >=
           fifo_.SafeCPReadPointer.load(std::memory_order_relaxed))
       {
@@ -253,8 +264,11 @@ void CommandProcessorManager::RegisterMMIO(MMIO::Mapping* mmio, u32 base)
         MMIO::DirectRead<u16>(MMIO::Utils::LowPart(&m_fifo.CPReadWriteDistance));
   }
   mmio->Register(base | FIFO_RW_DISTANCE_LO, fifo_rw_distance_lo_r,
-                 MMIO::DirectWrite<u16>(MMIO::Utils::LowPart(&m_fifo.CPReadWriteDistance),
-                                        WMASK_LO_ALIGN_32BIT));
+                 MMIO::ComplexWrite<u16>([ptr = MMIO::Utils::LowPart(&m_fifo.CPReadWriteDistance)](
+                                             Core::System& system_, u32, u16 val) {
+                   system_.GetGPFifo().EndBursts();
+                   *ptr = val & WMASK_LO_ALIGN_32BIT;
+                 }));
 
   MMIO::ReadHandlingMethod<u16>* fifo_rw_distance_hi_r;
   if (is_on_thread)
@@ -290,6 +304,7 @@ void CommandProcessorManager::RegisterMMIO(MMIO::Mapping* mmio, u32 base)
   mmio->Register(base | FIFO_RW_DISTANCE_HI, fifo_rw_distance_hi_r,
                  MMIO::ComplexWrite<u16>([WMASK_HI_RESTRICT](Core::System& system_, u32, u16 val) {
                    auto& fifo_ = system_.GetCommandProcessor().GetFifo();
+                   system_.GetGPFifo().EndBursts();
                    system_.GetFifo().SyncGPUForRegisterAccess();
                    WriteHigh(fifo_.CPReadWriteDistance, val & WMASK_HI_RESTRICT);
                    system_.GetFifo().RunGpu();
@@ -385,7 +400,7 @@ void CommandProcessorManager::GatherPipeBursted()
 
   m_fifo.CPReadWriteDistance.fetch_add(GPFifo::GATHER_PIPE_SIZE, std::memory_order_seq_cst);
 
-  m_system.GetFifo().RunGpuForBurst();
+  m_system.GetFifo().RunGpu();
 
   ASSERT_MSG(COMMANDPROCESSOR,
              m_fifo.CPReadWriteDistance.load(std::memory_order_relaxed) <=
@@ -404,6 +419,44 @@ void CommandProcessorManager::GatherPipeBursted()
   ASSERT_MSG(COMMANDPROCESSOR,
              m_fifo.CPEnd.load(std::memory_order_relaxed) == processor_interface.m_fifo_cpu_end,
              "FIFOs linked but out of sync");
+}
+
+bool CommandProcessorManager::CanBatchBursts(bool* linked) const
+{
+  if (!IsOnThread(m_system) || m_system.GetFifo().UseDeterministicGPUThread())
+    return false;
+
+  const auto& processor_interface = m_system.GetProcessorInterface();
+  const bool same_fifo =
+      processor_interface.m_fifo_cpu_end == m_fifo.CPEnd.load(std::memory_order_relaxed) &&
+      processor_interface.m_fifo_cpu_base == m_fifo.CPBase.load(std::memory_order_relaxed);
+  *linked = m_cp_ctrl_reg.GPLinkEnable != 0;
+  if (!*linked)
+    return !same_fifo;
+
+  return m_cp_ctrl_reg.GPReadEnable && same_fifo &&
+         processor_interface.m_fifo_cpu_write_pointer ==
+             m_fifo.CPWritePointer.load(std::memory_order_relaxed);
+}
+
+void CommandProcessorManager::BurstsWritten(u32 linked_bytes)
+{
+  SetCPStatusFromCPU();
+
+  if (linked_bytes != 0)
+  {
+    m_fifo.CPWritePointer.store(
+        m_fifo.CPWritePointer.load(std::memory_order_relaxed) + linked_bytes,
+        std::memory_order_relaxed);
+
+    // If the game is running close to overflowing, make the exception checking more frequent.
+    if (m_fifo.bFF_HiWatermark.load(std::memory_order_relaxed) != 0)
+      m_system.GetCoreTiming().ForceExceptionCheck(0);
+
+    m_fifo.CPReadWriteDistance.fetch_add(linked_bytes, std::memory_order_seq_cst);
+  }
+
+  m_system.GetFifo().RunGpu();
 }
 
 void CommandProcessorManager::UpdateInterrupts(u64 userdata)
@@ -605,6 +658,7 @@ void CommandProcessorManager::SetCpClearRegister()
 
 void CommandProcessorManager::ResetFifo()
 {
+  m_system.GetGPFifo().EndBursts();
   // Link fifos, disable interrupts, disable reads.
   m_cp_ctrl_reg.Hex = 0x0010;
   SetCpControlRegister();
