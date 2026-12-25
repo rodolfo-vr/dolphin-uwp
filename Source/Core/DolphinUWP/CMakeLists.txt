@@ -241,8 +241,10 @@ target_link_options(dolphin-uwp PRIVATE /APPCONTAINER /WINMD:NO)
 if(DOLPHIN_PGO STREQUAL "instrument")
   target_link_options(dolphin-uwp PRIVATE "/GENPROFILE:EXACT,PGD=${DOLPHIN_PGO_DATABASE}")
   target_link_libraries(dolphin-uwp PRIVATE pgobootrun.lib)
-  # Not among the libraries for store apps
-  target_link_options(dolphin-uwp PRIVATE "/LIBPATH:${DOLPHIN_MSVC_BIN}/../../../lib/x64")
+  # Not among the libraries for store apps. Only these two: the others there are the desktop runtime.
+  file(COPY "${DOLPHIN_MSVC_BIN}/../../../lib/x64/pgobootrun.lib" "${DOLPHIN_MSVC_BIN}/../../../lib/x64/pgort.lib"
+    DESTINATION "${CMAKE_BINARY_DIR}/pgolib")
+  target_link_options(dolphin-uwp PRIVATE "/LIBPATH:${CMAKE_BINARY_DIR}/pgolib")
   target_compile_definitions(dolphin-uwp PRIVATE DOLPHIN_PGO_INSTRUMENT)
 elseif(DOLPHIN_PGO STREQUAL "use")
   target_link_options(dolphin-uwp PRIVATE "/USEPROFILE:PGD=${DOLPHIN_PGO_DATABASE}")
