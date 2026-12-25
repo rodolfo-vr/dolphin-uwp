@@ -60,6 +60,17 @@ else()
   set(DOLPHIN_UWP_DBGCORE "")
 endif()
 
+# Profile guided optimisation: "instrument" builds the version that counts, "use" takes the counts from
+# DOLPHIN_PGO_DATABASE (.pgd with the merged .pgc files of the runs on the console).
+set(DOLPHIN_PGO "" CACHE STRING "Profile guided optimisation: empty, instrument or use")
+set(DOLPHIN_PGO_DATABASE "${CMAKE_BINARY_DIR}/DolphinUWP.pgd" CACHE FILEPATH "Database for DOLPHIN_PGO")
+set(DOLPHIN_UWP_PGORT "")
+if(DOLPHIN_PGO STREQUAL "instrument")
+  get_filename_component(DOLPHIN_MSVC_BIN "${CMAKE_CXX_COMPILER}" DIRECTORY)
+  find_file(DOLPHIN_UWP_PGORT pgort140.dll PATHS "${DOLPHIN_MSVC_BIN}" NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+  set_source_files_properties("${DOLPHIN_UWP_PGORT}" PROPERTIES VS_DEPLOYMENT_CONTENT 1 VS_TOOL_OVERRIDE "None")
+endif()
+
 set(DOLPHIN_UWP_FFMPEG_DIR "${CMAKE_SOURCE_DIR}/Externals/FFmpeg-uwp")
 file(GLOB DOLPHIN_UWP_FFMPEG_DLLS CONFIGURE_DEPENDS "${DOLPHIN_UWP_FFMPEG_DIR}/bin/*.dll")
 set_source_files_properties(${DOLPHIN_UWP_FFMPEG_DLLS} PROPERTIES
@@ -199,6 +210,7 @@ add_executable(dolphin-uwp WIN32
   ${DOLPHIN_UWP_FFMPEG_DLLS}
   "${DOLPHIN_UWP_FFMPEG_LICENSE}"
   ${DOLPHIN_UWP_DBGCORE}
+  ${DOLPHIN_UWP_PGORT}
 )
 
 target_include_directories(dolphin-uwp SYSTEM PRIVATE "${DOLPHIN_UWP_FFMPEG_DIR}/include")
@@ -226,6 +238,13 @@ if(MSVC)
 endif()
 
 target_link_options(dolphin-uwp PRIVATE /APPCONTAINER /WINMD:NO)
+if(DOLPHIN_PGO STREQUAL "instrument")
+  target_link_options(dolphin-uwp PRIVATE "/GENPROFILE:EXACT,PGD=${DOLPHIN_PGO_DATABASE}")
+  target_link_libraries(dolphin-uwp PRIVATE pgobootrun.lib)
+  target_compile_definitions(dolphin-uwp PRIVATE DOLPHIN_PGO_INSTRUMENT)
+elseif(DOLPHIN_PGO STREQUAL "use")
+  target_link_options(dolphin-uwp PRIVATE "/USEPROFILE:PGD=${DOLPHIN_PGO_DATABASE}")
+endif()
 
 set_target_properties(dolphin-uwp PROPERTIES
   OUTPUT_NAME DolphinUWP

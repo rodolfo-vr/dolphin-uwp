@@ -27,7 +27,10 @@ jobs:
           "VCPKG_ROOT=$env:VCPKG_INSTALLATION_ROOT" >> $env:GITHUB_ENV
           $m = 'Source/Core/DolphinUWP/Package.appxmanifest'
           (Get-Content $m -Raw) -replace 'Version="1\.2\.0\.2"', "Version=`"1.2.2.$env:GITHUB_RUN_NUMBER`"" | Set-Content $m -NoNewline
-          cmake --preset visualstudio-release-uwp-x64 -DENABLE_LTO=ON
+          $pgo = @()
+          if ($env:GITHUB_REF_NAME -like '*-pgo') { $pgo = @('-DDOLPHIN_PGO=instrument') }
+          if (Test-Path pgo/DolphinUWP.pgd) { $pgo = @('-DDOLPHIN_PGO=use', "-DDOLPHIN_PGO_DATABASE=$env:GITHUB_WORKSPACE/pgo/DolphinUWP.pgd") }
+          cmake --preset visualstudio-release-uwp-x64 -DENABLE_LTO=ON @pgo
       - name: Build
         shell: pwsh
         run: |
@@ -37,7 +40,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force out | Out-Null
-          Get-ChildItem -Recurse pkg,build/uwp/x64 -Include *.msix,*.appx,DolphinUWP.pdb,DolphinUWP.exe,AppxManifest.xml,CMakeError.log -ErrorAction SilentlyContinue |
+          Get-ChildItem -Recurse pkg,build/uwp/x64 -Include *.msix,*.appx,DolphinUWP.pdb,DolphinUWP.pgd,DolphinUWP.exe,AppxManifest.xml,CMakeError.log -ErrorAction SilentlyContinue |
             Where-Object { $_.FullName -notmatch "arm|x86\\|vcpkg_installed" } |
             ForEach-Object { Copy-Item $_.FullName -Destination ("out/" + $_.Directory.Name + "__" + $_.Name) -Force }
           Get-ChildItem out | Format-Table Name, Length

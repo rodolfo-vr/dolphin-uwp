@@ -1,6 +1,9 @@
 // Copyright 2026 Dolphin Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#ifdef DOLPHIN_PGO_INSTRUMENT
+#include <pgobootrun.h>
+#endif
 #include <windows.h>
 
 #include <algorithm>
@@ -569,6 +572,18 @@ private:
       return;
 
     NOTICE_LOG_FMT(COMMON, "Remote control: {}", command);
+#ifdef DOLPHIN_PGO_INSTRUMENT
+    if (command.starts_with("pgo "))
+    {
+      // Writes the counts since the last time to a .pgc file and starts from zero
+      const std::string directory = File::GetUserPath(D_LOGS_IDX);
+      SetEnvironmentVariableA("VCPROFILE_PATH", directory.c_str());
+      _putenv_s("VCPROFILE_PATH", directory.c_str());
+      PgoAutoSweepA(command.c_str() + 4);
+      NOTICE_LOG_FMT(COMMON, "PGO: sweep {} done", command.substr(4));
+      return;
+    }
+#endif
     if (command.starts_with("prof "))
     {
       // Sampling profiler in a DLL that only test packages carry (prof <seconds>)
