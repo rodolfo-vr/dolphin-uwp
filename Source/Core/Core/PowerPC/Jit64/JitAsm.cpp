@@ -78,6 +78,8 @@ void Jit64AsmRoutineManager::Generate()
   FixupBranch skipToRealDispatch = J(enable_debugging ? Jump::Near : Jump::Short);
 
   dispatcher_mispredicted_blr = GetCodePtr();
+  // RSCRATCH: return address, with the feature flags in the upper half
+  MOV(32, PPCSTATE(pc), R(RSCRATCH));
   AND(32, PPCSTATE(pc), Imm32(0xFFFFFFFC));
 
   ResetStack(*this);

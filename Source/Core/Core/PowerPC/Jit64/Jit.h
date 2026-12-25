@@ -114,6 +114,7 @@ public:
   void WriteBranchWatchDestInRSCRATCH(u32 origin, UGeckoInstruction inst, BitSet32 caller_save);
 
   bool Cleanup();
+  bool CleanupCallsFunctions() const;
 
   void GenerateConstantOverflow(bool overflow);
   void GenerateConstantOverflow(s64 val);

@@ -467,6 +467,17 @@ void Jit64::ImHere(Jit64& jit)
   been_here[ppc_state.pc] = 1;
 }
 
+bool Jit64::CleanupCallsFunctions() const
+{
+  if (jo.optimizeGatherPipe && js.fifoBytesSinceCheck > 0)
+    return true;
+  if (IsProfilingEnabled())
+    return true;
+  const UReg_MMCR0 mmcr0 = MMCR0(m_ppc_state);
+  return (m_ppc_state.feature_flags & FEATURE_FLAG_PERFMON) != 0 &&
+         (mmcr0.PMC1INTCONTROL || mmcr0.PMCINTCONTROL);
+}
+
 bool Jit64::Cleanup()
 {
   bool did_something = false;
@@ -711,10 +722,18 @@ void Jit64::WriteBLRExit()
     WriteExitDestInRSCRATCH();
     return;
   }
-  MOV(32, PPCSTATE(pc), R(RSCRATCH));
-  bool disturbed = Cleanup();
-  if (disturbed)
+  // The PC is only needed if the return address was mispredicted, dispatcher_mispredicted_blr
+  // writes it. Here it is just a place to keep the value while Cleanup calls something.
+  if (CleanupCallsFunctions())
+  {
+    MOV(32, PPCSTATE(pc), R(RSCRATCH));
+    Cleanup();
     MOV(32, R(RSCRATCH), PPCSTATE(pc));
+  }
+  else
+  {
+    Cleanup();
+  }
   if (m_ppc_state.feature_flags != 0)
   {
     MOV(64, R(RSCRATCH2), Imm64(u64(m_ppc_state.feature_flags) << 32));
