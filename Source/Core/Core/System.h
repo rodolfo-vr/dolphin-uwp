@@ -136,8 +136,10 @@ public:
   // Intermediate instance accessor until global state is eliminated.
   static System& GetInstance()
   {
-    static System instance;
-    return instance;
+    // The check of a local static costs more than most of the calls that need this
+    if (System* const instance = s_instance) [[likely]]
+      return *instance;
+    return CreateInstance();
   }
 
   void Initialize();
@@ -207,6 +209,9 @@ public:
   VideoEvents& GetVideoEvents() const;
 
 private:
+  static System& CreateInstance();
+  static inline System* s_instance = nullptr;
+
   System();
 
   struct Impl;

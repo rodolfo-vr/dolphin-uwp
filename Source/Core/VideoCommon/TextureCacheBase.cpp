@@ -140,6 +140,8 @@ void TextureCacheBase::Invalidate()
 
   for (auto& bind : m_bound_textures)
     bind.reset();
+  for (auto& recent : m_recent_textures)
+    recent.entry.reset();
   m_textures_by_hash.clear();
   m_textures_by_address.clear();
 
@@ -1400,6 +1402,28 @@ RcTcacheEntry TextureCacheBase::LoadImpl(u32 stage, bool force_reload)
     }
   }
 
+  const auto unit = bpmem.tex.GetUnit(stage);
+  const std::array<u32, 4> registers{unit.texMode0.hex, unit.texMode1.hex, unit.texImage0.hex,
+                                     unit.texImage3.hex};
+  const bool plain = unit.texImage1.cache_manually_managed == 0 &&
+                     !IsColorIndexed(unit.texImage0.format) && !g_ActiveConfig.bGraphicMods &&
+                     !OpcodeDecoder::g_record_fifo_data;
+  RecentTexture& recent =
+      m_recent_textures[(registers[3] ^ (registers[3] >> 6) ^ registers[2]) % m_recent_textures.size()];
+  if (plain && !force_reload && recent.entry && recent.registers == registers)
+  {
+    const RcTcacheEntry& entry = recent.entry;
+    if (!entry->invalidated && !entry->may_have_overlapping_textures &&
+        entry->base_hash == entry->CalculateHash())
+    {
+      entry->frameCount = FRAMECOUNT_INVALID;
+      m_bound_textures[stage] = entry;
+      TMEM::Bind(stage, entry->NumBlocksX(), entry->NumBlocksY(), entry->GetNumLevels() > 1,
+                 entry->format == TextureFormat::RGBA8);
+      return entry;
+    }
+  }
+
   const TextureInfo texture_info = TextureInfo::FromStage(stage);
   auto entry = GetTexture(g_ActiveConfig.iSafeTextureCache_ColorSamples, texture_info);
 
@@ -1419,6 +1443,8 @@ RcTcacheEntry TextureCacheBase::LoadImpl(u32 stage, bool force_reload)
     }
   }
   m_bound_textures[texture_info.GetStage()] = entry;
+  if (plain && !entry->IsCopy() && entry->addr == texture_info.GetRawAddress())
+    recent = {registers, entry};
 
   // We need to keep track of invalided textures until they have actually been replaced or
   // re-loaded

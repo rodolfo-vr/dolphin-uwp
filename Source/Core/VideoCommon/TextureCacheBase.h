@@ -513,6 +513,16 @@ private:
   // It's valid for textures to be in here after they've been invalidated
   std::array<RcTcacheEntry, 8> m_bound_textures{};
 
+  // Plain textures from main memory that were loaded lately, by the registers that describe them.
+  // Finds them without decoding the registers and searching the cache. Their hash is checked as
+  // always.
+  struct RecentTexture
+  {
+    std::array<u32, 4> registers{};
+    RcTcacheEntry entry;
+  };
+  std::array<RecentTexture, 64> m_recent_textures;
+
   // Overlapping entries collected during partial texture updates.
   // Kept as a member so the buffer capacity is preserved across calls.
   std::vector<RcTcacheEntry> m_partial_texture_update_entries;

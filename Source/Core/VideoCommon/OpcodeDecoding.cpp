@@ -55,6 +55,10 @@ public:
     const u8 sub_command = command & CP_COMMAND_MASK;
     if constexpr (!is_preprocess)
     {
+      // Games set up the same vertex format again and again
+      if (IsVertexSetupUnchanged(sub_command, command, value))
+        return;
+
       if (sub_command == MATINDEX_A)
       {
         VertexLoaderManager::g_needs_cp_xf_consistency_check = true;
@@ -99,6 +103,29 @@ public:
       }
     }
     GetCPState().LoadCPReg(command, value);
+  }
+  static bool IsVertexSetupUnchanged(u8 sub_command, u8 command, u32 value)
+  {
+    const CPState& state = g_main_cp_state;
+    switch (sub_command)
+    {
+    case VCD_LO:
+      return state.vtx_desc.low.Hex == value;
+    case VCD_HI:
+      return state.vtx_desc.high.Hex == value;
+    case CP_VAT_REG_A:
+      return state.vtx_attr[command & CP_VAT_MASK].g0.Hex == value;
+    case CP_VAT_REG_B:
+      return state.vtx_attr[command & CP_VAT_MASK].g1.Hex == value;
+    case CP_VAT_REG_C:
+      return state.vtx_attr[command & CP_VAT_MASK].g2.Hex == value;
+    case ARRAY_BASE:
+      return state.array_bases[static_cast<CPArray>(command & CP_ARRAY_MASK)] == value;
+    case ARRAY_STRIDE:
+      return state.array_strides[static_cast<CPArray>(command & CP_ARRAY_MASK)] == value;
+    default:
+      return false;
+    }
   }
   OPCODE_CALLBACK(void OnBP(u8 command, u32 value))
   {

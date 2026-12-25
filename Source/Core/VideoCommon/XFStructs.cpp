@@ -232,12 +232,18 @@ void LoadXFReg(u16 base_address, u8 transfer_size, const u8* data)
       base_address = XFMEM_REGISTERS_START;
     }
 
-    XFMemWritten(xf_state_manager, xf_mem_transfer_size, xf_mem_base);
-    for (u32 i = 0; i < xf_mem_transfer_size; i++)
+    // The same matrix again is no reason to split the draw call
+    bool changed = false;
+    for (u32 i = 0; i < xf_mem_transfer_size && !changed; i++)
+      changed = ((u32*)&xfmem)[xf_mem_base + i] != Common::swap32(data + i * 4);
+
+    if (changed)
     {
-      ((u32*)&xfmem)[xf_mem_base + i] = Common::swap32(data);
-      data += 4;
+      XFMemWritten(xf_state_manager, xf_mem_transfer_size, xf_mem_base);
+      for (u32 i = 0; i < xf_mem_transfer_size; i++)
+        ((u32*)&xfmem)[xf_mem_base + i] = Common::swap32(data + i * 4);
     }
+    data += xf_mem_transfer_size * 4;
   }
 
   // write to XF regs
@@ -246,9 +252,13 @@ void LoadXFReg(u16 base_address, u8 transfer_size, const u8* data)
     for (u32 address = base_address; address < end_address; address++)
     {
       const u32 value = Common::swap32(data);
+      const bool changed = ((u32*)&xfmem)[address] != value;
 
-      XFRegWritten(system, xf_state_manager, address, value);
-      if (((u32*)&xfmem)[address] != value)
+      // The matrix indices can also come from the CP registers, so the last value here is not
+      // necessarily the current one
+      if (changed || address == XFMEM_SETMATRIXINDA || address == XFMEM_SETMATRIXINDB)
+        XFRegWritten(system, xf_state_manager, address, value);
+      if (changed)
       {
         ((u32*)&xfmem)[address] = value;
         // Everything but viewport and projection

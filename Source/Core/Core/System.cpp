@@ -122,6 +122,13 @@ void System::Initialize()
   m_simulated_memory_size = SConfig::GetInstance().GetSimulatedMemorySize();
 }
 
+System& System::CreateInstance()
+{
+  static System instance;
+  s_instance = &instance;
+  return instance;
+}
+
 SoundStream* System::GetSoundStream() const
 {
   return m_impl->m_sound_stream.get();
