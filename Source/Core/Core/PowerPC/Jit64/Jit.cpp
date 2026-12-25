@@ -486,63 +486,35 @@ bool Jit64::Cleanup()
 
   if (m_ppc_state.feature_flags & FEATURE_FLAG_PERFMON)
   {
-    // F-Zero GX counts all the time, and the call took an eighth of the CPU thread. The selected
-    // counters hardly ever change, so count for the current selection right here and only call the
-    // function if the selection is another one.
+    // F-Zero GX counts all the time. PowerPC::MMCRUpdated throws all blocks away when a game selects
+    // other counters, so the selection from right now is good for the whole life of this block.
     const UReg_MMCR0 mmcr0 = MMCR0(m_ppc_state);
     const UReg_MMCR1 mmcr1 = MMCR1(m_ppc_state);
-    CMP(32, PPCSTATE_SPR(SPR_MMCR0), Imm32(mmcr0.Hex));
-    FixupBranch other_mmcr0 = J_CC(CC_NE, Jump::Near);
-    CMP(32, PPCSTATE_SPR(SPR_MMCR1), Imm32(mmcr1.Hex));
-    FixupBranch other_mmcr1 = J_CC(CC_NE, Jump::Near);
-
-    std::vector<FixupBranch> overflows;
-    const auto count = [&](int spr, u32 amount, bool interrupt) {
-      if (amount != 0)
-        ADD(32, PPCSTATE_SPR(spr), Imm32(amount));
-      if (interrupt)
-      {
-        CMP(32, PPCSTATE_SPR(spr), Imm8(0));
-        overflows.push_back(J_CC(CC_L, Jump::Near));
-      }
-    };
-    const u32 cycles = js.downcountAmount;
-    count(SPR_PMC1, mmcr0.PMC1SELECT == 1 ? cycles : 0, mmcr0.PMC1INTCONTROL != 0);
-    count(SPR_PMC2,
-          mmcr0.PMC2SELECT == 1  ? cycles :
-          mmcr0.PMC2SELECT == 11 ? js.numLoadStoreInst :
-                                   0,
-          false);
-    count(SPR_PMC3,
-          mmcr1.PMC3SELECT == 1  ? cycles :
-          mmcr1.PMC3SELECT == 11 ? js.numFloatingPointInst :
-                                   0,
-          false);
-    count(SPR_PMC4, mmcr1.PMC4SELECT == 1 ? cycles : 0, false);
-    if (mmcr0.PMCINTCONTROL)
+    if (mmcr0.PMC1INTCONTROL || mmcr0.PMCINTCONTROL)
     {
-      for (const int spr : {SPR_PMC2, SPR_PMC3, SPR_PMC4})
-        count(spr, 0, true);
+      ABI_PushRegistersAndAdjustStack({}, 0);
+      ABI_CallFunctionCCCP(PowerPC::UpdatePerformanceMonitor, js.downcountAmount,
+                           js.numLoadStoreInst, js.numFloatingPointInst, &m_ppc_state);
+      ABI_PopRegistersAndAdjustStack({}, 0);
+      did_something = true;
     }
-
-    // Not in the far code: some exits are written there already
-    FixupBranch counted = J(Jump::Near);
-    if (!overflows.empty())
+    else
     {
-      for (const FixupBranch& overflow : overflows)
-        SetJumpTarget(overflow);
-      OR(32, PPCSTATE(Exceptions), Imm32(EXCEPTION_PERFORMANCE_MONITOR));
+      // No register is changed here
+      const auto count = [&](int spr, u32 amount) {
+        if (amount != 0)
+          ADD(32, PPCSTATE_SPR(spr), Imm32(amount));
+      };
+      const u32 cycles = js.downcountAmount;
+      count(SPR_PMC1, mmcr0.PMC1SELECT == 1 ? cycles : 0);
+      count(SPR_PMC2, mmcr0.PMC2SELECT == 1  ? cycles :
+                      mmcr0.PMC2SELECT == 11 ? js.numLoadStoreInst :
+                                               0);
+      count(SPR_PMC3, mmcr1.PMC3SELECT == 1  ? cycles :
+                      mmcr1.PMC3SELECT == 11 ? js.numFloatingPointInst :
+                                               0);
+      count(SPR_PMC4, mmcr1.PMC4SELECT == 1 ? cycles : 0);
     }
-    FixupBranch overflowed = J(Jump::Near);
-    SetJumpTarget(other_mmcr0);
-    SetJumpTarget(other_mmcr1);
-    ABI_PushRegistersAndAdjustStack({}, 0);
-    ABI_CallFunctionCCCP(PowerPC::UpdatePerformanceMonitor, js.downcountAmount, js.numLoadStoreInst,
-                         js.numFloatingPointInst, &m_ppc_state);
-    ABI_PopRegistersAndAdjustStack({}, 0);
-    SetJumpTarget(counted);
-    SetJumpTarget(overflowed);
-    did_something = true;
   }
 
   if (IsProfilingEnabled())
@@ -666,7 +638,14 @@ void Jit64::JustWriteExit(u32 destination, bool bl, u32 after)
   linkData.linkStatus = false;
   linkData.call = bl;
 
+  // Linked blocks do not need the PC, so it is only written on the way to the dispatcher. That one
+  // also does the timing: the flags of the downcount are still valid.
+  SwitchToFarCode();
+  u8* const leave = GetWritableCodePtr();
   MOV(32, PPCSTATE(pc), Imm32(destination));
+  JMP(asm_routines.dispatcher);
+  SwitchToNearCode();
+  linkData.unlinkedExit = leave;
 
   // Perform downcount flag check, followed by the requested exit
   if (bl)
@@ -674,12 +653,12 @@ void Jit64::JustWriteExit(u32 destination, bool bl, u32 after)
     FixupBranch do_timing = J_CC(CC_LE, Jump::Near);
     SwitchToFarCode();
     SetJumpTarget(do_timing);
-    CALL(asm_routines.do_timing);
+    CALL(leave);
     FixupBranch after_fixup = J(Jump::Near);
     SwitchToNearCode();
 
     linkData.exitPtrs = GetWritableCodePtr();
-    CALL(asm_routines.dispatcher_no_timing_check);
+    CALL(leave);
 
     SetJumpTarget(after_fixup);
     POP(RSCRATCH);
@@ -687,13 +666,13 @@ void Jit64::JustWriteExit(u32 destination, bool bl, u32 after)
   }
   else
   {
-    J_CC(CC_LE, asm_routines.do_timing);
+    J_CC(CC_LE, leave);
 
     linkData.exitPtrs = GetWritableCodePtr();
     // Padding required for correctness, as the JMP length might differ between dispatcher and
     // linked block: if this wrote a Short JMP but then JitBlockCache::WriteLinkBlock wrote a Near
     // JMP, the latter would overwrite other instructions.
-    JMP(asm_routines.dispatcher_no_timing_check, true);
+    JMP(leave, true);
   }
 
   b->linkData.push_back(linkData);
@@ -738,8 +717,7 @@ void Jit64::WriteBLRExit()
     MOV(32, R(RSCRATCH), PPCSTATE(pc));
   if (m_ppc_state.feature_flags != 0)
   {
-    MOV(32, R(RSCRATCH2), Imm32(m_ppc_state.feature_flags));
-    SHL(64, R(RSCRATCH2), Imm8(32));
+    MOV(64, R(RSCRATCH2), Imm64(u64(m_ppc_state.feature_flags) << 32));
     OR(64, R(RSCRATCH), R(RSCRATCH2));
   }
   MOV(32, R(RSCRATCH2), Imm32(js.downcountAmount));

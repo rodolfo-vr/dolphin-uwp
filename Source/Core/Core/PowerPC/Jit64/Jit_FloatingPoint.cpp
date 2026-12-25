@@ -687,6 +687,38 @@ void Jit64::fmaddXX(UGeckoInstruction inst)
       scratch_registers_to_save[want_rc_duplicated] = true;
     }
 
+    // The correction only matters if the result lies exactly between two singles, which is rare.
+    // So only look for that here and do everything else in the far code.
+    FixupBranch correction_done;
+    if (!software_fma)
+    {
+      if (packed)
+      {
+        avx_op(&XEmitter::VPSLLQ, &XEmitter::PSLLQ, XMM0, XMM1, 35);
+        if (cpu_info.bSSE4_1)
+        {
+          PCMPEQQ(XMM0, MConst(psSignBits2));
+          PTEST(XMM0, R(XMM0));
+        }
+        else
+        {
+          PCMPEQW(XMM0, MConst(psSignBits2));
+          PSHUFD(XMM0, R(XMM0), 0xF5);
+          PMOVMSKB(RSCRATCH, R(XMM0));
+          TEST(32, R(RSCRATCH), R(RSCRATCH));
+        }
+      }
+      else
+      {
+        MOVQ_xmm(R(RSCRATCH), XMM1);
+        SHL(32, R(RSCRATCH), Imm8(3));
+        CMP(32, R(RSCRATCH), Imm32(0x80000000));
+      }
+      FixupBranch correction = J_CC(packed ? CC_NZ : CC_E, Jump::Near);
+      SwitchToFarCode();
+      SetJumpTarget(correction);
+    }
+
     // We've calculated s := a + b, with a = Ra * Rc_rounded_duplicated, b = subtract ? -Rb : Rb
 
     if (packed)
@@ -800,6 +832,13 @@ void Jit64::fmaddXX(UGeckoInstruction inst)
         SUBSD(XMM2, Rb);
 
       CALL(GetAsmRoutines()->fmadds_eft);
+    }
+
+    if (!software_fma)
+    {
+      correction_done = J(Jump::Near);
+      SwitchToNearCode();
+      SetJumpTarget(correction_done);
     }
   }
 

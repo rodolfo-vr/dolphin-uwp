@@ -94,6 +94,9 @@ struct JitBlock : public JitBlockData
 #ifdef _M_ARM_64
     const u8* exitFarcode;
 #endif
+#ifdef _M_X86_64
+    const u8* unlinkedExit;  // writes the PC and goes to the dispatcher
+#endif
     u32 exitAddress;
     bool linkStatus;  // is it already linked?
     bool call;

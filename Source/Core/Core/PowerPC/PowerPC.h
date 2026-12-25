@@ -192,6 +192,9 @@ struct PowerPCState
   // The last floating point result, as double or as single in the lower half. FPRF describes it.
   u64 fprf_value = 0;
 
+  // Counter selection (MMCR0, MMCR1) that is compiled into the JIT blocks, see MMCRUpdated
+  u64 compiled_counter_selection = 0;
+
   u32 reserve_address;
 
   // special purpose registers - controls quantizers, DMA, and lots of other misc extensions.

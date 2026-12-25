@@ -730,9 +730,23 @@ void RoundingModeUpdated(PowerPCState& ppc_state)
   Common::FPU::SetSIMDMode(ppc_state.fpscr.RN, ppc_state.fpscr.NI);
 }
 
+// The JIT compiles the counting for the selected counters into every block.
+static void DropBlocksOfOtherCounters(PowerPCState& ppc_state)
+{
+  const u64 selection =
+      static_cast<u64>(ppc_state.spr[SPR_MMCR0]) << 32 | ppc_state.spr[SPR_MMCR1];
+  if (selection == 0 || selection == ppc_state.compiled_counter_selection)
+    return;
+
+  if (ppc_state.compiled_counter_selection != 0)
+    Core::System::GetInstance().GetJitInterface().InvalidateICache(0, 0xffffffff, true);
+  ppc_state.compiled_counter_selection = selection;
+}
+
 void MMCRUpdated(PowerPCState& ppc_state)
 {
   const bool perfmon = ppc_state.spr[SPR_MMCR0] || ppc_state.spr[SPR_MMCR1];
+  DropBlocksOfOtherCounters(ppc_state);
   ppc_state.feature_flags = static_cast<CPUEmuFeatureFlags>(
       (ppc_state.feature_flags & ~FEATURE_FLAG_PERFMON) | (perfmon ? FEATURE_FLAG_PERFMON : 0));
 }
@@ -745,6 +759,7 @@ void RecalculateAllFeatureFlags(PowerPCState& ppc_state)
   static_assert(FEATURE_FLAG_MSR_IR == 1 << 1);
 
   const bool perfmon = ppc_state.spr[SPR_MMCR0] || ppc_state.spr[SPR_MMCR1];
+  DropBlocksOfOtherCounters(ppc_state);
   ppc_state.feature_flags = static_cast<CPUEmuFeatureFlags>(((ppc_state.msr.Hex >> 4) & 0x3) |
                                                             (perfmon ? FEATURE_FLAG_PERFMON : 0));
 }
