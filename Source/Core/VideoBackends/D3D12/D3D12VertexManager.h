@@ -3,10 +3,12 @@
 
 #pragma once
 
+#include <array>
 #include <memory>
 
 #include "VideoBackends/D3D12/D3D12StreamBuffer.h"
 #include "VideoBackends/D3D12/DescriptorHeapManager.h"
+#include "VideoCommon/ConstantManager.h"
 #include "VideoCommon/VertexManagerBase.h"
 
 namespace DX12
@@ -59,6 +61,18 @@ protected:
   std::array<std::array<u32, 5>, 4> m_ring_history = {};
   u32 m_frame_number = 0;
   u32 m_seen_stalls = 0;
+
+  // Pixel shader constants in the upload heap that can be used again, see UpdatePixelShaderConstants
+  struct PixelConstantsCopy
+  {
+    u32 version = 0;
+    u64 command_list = ~u64{0};
+    decltype(PixelShaderConstants::texdims) texdims{};
+    decltype(PixelShaderConstants::pack2) pack2{};
+    D3D12_GPU_VIRTUAL_ADDRESS address = 0;
+  };
+  std::array<PixelConstantsCopy, 8> m_pixel_constants_copies;
+  size_t m_next_pixel_constants_copy = 0;
 };
 
 }  // namespace DX12

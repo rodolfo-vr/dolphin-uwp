@@ -78,7 +78,7 @@ void PixelShaderManager::Dirty()
                      g_framebuffer_manager->EFBToScaledYf(1));
   SetFogParamChanged();
 
-  dirty = true;
+  SetDirty();
 }
 
 void PixelShaderManager::SetConstants()
@@ -120,7 +120,7 @@ void PixelShaderManager::SetConstants()
       constants.fogf[2] = 0;
       constants.fogf[3] = 1;
     }
-    dirty = true;
+    SetDirty();
 
     m_fog_range_adjusted_changed = false;
   }
@@ -129,7 +129,7 @@ void PixelShaderManager::SetConstants()
   {
     constants.zbias[1][0] = (s32)xfmem.viewport.farZ;
     constants.zbias[1][1] = (s32)xfmem.viewport.zRange;
-    dirty = true;
+    SetDirty();
     m_viewport_changed = false;
   }
 
@@ -154,7 +154,7 @@ void PixelShaderManager::SetConstants()
             bpmem.tevindref.getTexCoord(stage) | bpmem.tevindref.getTexMap(stage) << 8 | 1 << 16;
     }
 
-    dirty = true;
+    SetDirty();
     m_indirect_dirty = false;
   }
 
@@ -170,7 +170,7 @@ void PixelShaderManager::SetConstants()
     if (constants.dstalpha != dstalpha)
     {
       constants.dstalpha = dstalpha;
-      dirty = true;
+      SetDirty();
     }
   }
 }
@@ -179,7 +179,7 @@ void PixelShaderManager::SetTevColor(int index, int component, s32 value)
 {
   auto& c = constants.colors[index];
   c[component] = value;
-  dirty = true;
+  SetDirty();
 
   PRIM_LOG("tev color{}: {} {} {} {}", index, c[0], c[1], c[2], c[3]);
 }
@@ -188,7 +188,7 @@ void PixelShaderManager::SetTevKonstColor(int index, int component, s32 value)
 {
   auto& c = constants.kcolors[index];
   c[component] = value;
-  dirty = true;
+  SetDirty();
 
   // Konst for ubershaders. We build the whole array on cpu so the gpu can do a single indirect
   // access.
@@ -209,7 +209,7 @@ void PixelShaderManager::SetTevOrder(int index, u32 order)
   if (constants.pack2[index][0] != order)
   {
     constants.pack2[index][0] = order;
-    dirty = true;
+    SetDirty();
   }
 }
 
@@ -218,7 +218,7 @@ void PixelShaderManager::SetTevKSel(int index, u32 ksel)
   if (constants.pack2[index][1] != ksel)
   {
     constants.pack2[index][1] = ksel;
-    dirty = true;
+    SetDirty();
   }
 }
 
@@ -227,7 +227,7 @@ void PixelShaderManager::SetTevCombiner(int index, int alpha, u32 combiner)
   if (constants.pack1[index][alpha] != combiner)
   {
     constants.pack1[index][alpha] = combiner;
-    dirty = true;
+    SetDirty();
   }
 }
 
@@ -241,7 +241,7 @@ void PixelShaderManager::SetAlpha()
   constants.alpha[0] = bpmem.alpha_test.ref0;
   constants.alpha[1] = bpmem.alpha_test.ref1;
   constants.alpha[3] = static_cast<s32>(bpmem.dstalpha.alpha);
-  dirty = true;
+  SetDirty();
 }
 
 void PixelShaderManager::SetAlphaTestChanged()
@@ -255,7 +255,7 @@ void PixelShaderManager::SetAlphaTestChanged()
   if (constants.alphaTest != alpha_test)
   {
     constants.alphaTest = alpha_test;
-    dirty = true;
+    SetDirty();
   }
 }
 
@@ -287,7 +287,7 @@ void PixelShaderManager::SetSamplerState(int texmapid, u32 tm0, u32 tm1)
 void PixelShaderManager::SetZTextureBias()
 {
   constants.zbias[1][3] = bpmem.ztex1.bias;
-  dirty = true;
+  SetDirty();
 }
 
 void PixelShaderManager::SetViewportChanged()
@@ -301,7 +301,7 @@ void PixelShaderManager::SetEfbScaleChanged(float scalex, float scaley)
 {
   constants.efbscale[0] = 1.0f / scalex;
   constants.efbscale[1] = 1.0f / scaley;
-  dirty = true;
+  SetDirty();
 }
 
 void PixelShaderManager::SetZSlope(float dfdx, float dfdy, float f0)
@@ -309,7 +309,7 @@ void PixelShaderManager::SetZSlope(float dfdx, float dfdy, float f0)
   constants.zslope[0] = dfdx;
   constants.zslope[1] = dfdy;
   constants.zslope[2] = f0;
-  dirty = true;
+  SetDirty();
 }
 
 void PixelShaderManager::SetIndTexScaleChanged(bool high)
@@ -318,7 +318,7 @@ void PixelShaderManager::SetIndTexScaleChanged(bool high)
   constants.indtexscale[high][1] = bpmem.texscale[high].ts0;
   constants.indtexscale[high][2] = bpmem.texscale[high].ss1;
   constants.indtexscale[high][3] = bpmem.texscale[high].ts1;
-  dirty = true;
+  SetDirty();
 }
 
 void PixelShaderManager::SetIndMatrixChanged(int matrixidx)
@@ -335,7 +335,7 @@ void PixelShaderManager::SetIndMatrixChanged(int matrixidx)
   constants.indtexmtx[2 * matrixidx + 1][1] = bpmem.indmtx[matrixidx].col1.md;
   constants.indtexmtx[2 * matrixidx + 1][2] = bpmem.indmtx[matrixidx].col2.mf;
   constants.indtexmtx[2 * matrixidx + 1][3] = 17 - scale;
-  dirty = true;
+  SetDirty();
 
   PRIM_LOG("indmtx{}: scale={}, mat=({} {} {}; {} {} {})", matrixidx, scale,
            bpmem.indmtx[matrixidx].col0.ma, bpmem.indmtx[matrixidx].col1.mc,
@@ -369,13 +369,13 @@ void PixelShaderManager::SetZTextureTypeChanged()
     PanicAlertFmt("Invalid ztex format {}", bpmem.ztex2.type);
     break;
   }
-  dirty = true;
+  SetDirty();
 }
 
 void PixelShaderManager::SetZTextureOpChanged()
 {
   constants.ztex_op = bpmem.ztex2.op;
-  dirty = true;
+  SetDirty();
 }
 
 void PixelShaderManager::SetTexCoordChanged(u8 texmapid)
@@ -394,7 +394,7 @@ void PixelShaderManager::SetFogColorChanged()
   constants.fogcolor[0] = bpmem.fog.color.r;
   constants.fogcolor[1] = bpmem.fog.color.g;
   constants.fogcolor[2] = bpmem.fog.color.b;
-  dirty = true;
+  SetDirty();
 }
 
 void PixelShaderManager::SetFogParamChanged()
@@ -415,7 +415,7 @@ void PixelShaderManager::SetFogParamChanged()
     constants.fogi[3] = 1;
     constants.fogParam3 = 0;
   }
-  dirty = true;
+  SetDirty();
 }
 
 void PixelShaderManager::SetFogRangeAdjustChanged()
@@ -428,7 +428,7 @@ void PixelShaderManager::SetFogRangeAdjustChanged()
   if (constants.fogRangeBase != bpmem.fogRange.Base.hex)
   {
     constants.fogRangeBase = bpmem.fogRange.Base.hex;
-    dirty = true;
+    SetDirty();
   }
 }
 
@@ -436,7 +436,7 @@ void PixelShaderManager::SetGenModeChanged()
 {
   constants.genmode = bpmem.genMode.hex;
   m_indirect_dirty = true;
-  dirty = true;
+  SetDirty();
 }
 
 void PixelShaderManager::SetZModeControl()
@@ -453,7 +453,7 @@ void PixelShaderManager::SetZModeControl()
     constants.late_ztest = late_ztest;
     constants.rgba6_format = rgba6_format;
     constants.dither = dither;
-    dirty = true;
+    SetDirty();
   }
   m_dest_alpha_dirty = true;
 }
@@ -464,54 +464,54 @@ void PixelShaderManager::SetBlendModeChanged()
   if (constants.dither != dither)
   {
     constants.dither = dither;
-    dirty = true;
+    SetDirty();
   }
   BlendingState state = {};
   state.Generate(bpmem);
   if (constants.blend_enable != state.blend_enable)
   {
     constants.blend_enable = state.blend_enable;
-    dirty = true;
+    SetDirty();
   }
   if (constants.blend_src_factor != state.src_factor)
   {
     constants.blend_src_factor = state.src_factor;
-    dirty = true;
+    SetDirty();
   }
   if (constants.blend_src_factor_alpha != state.src_factor_alpha)
   {
     constants.blend_src_factor_alpha = state.src_factor_alpha;
-    dirty = true;
+    SetDirty();
   }
   if (constants.blend_dst_factor != state.dst_factor)
   {
     constants.blend_dst_factor = state.dst_factor;
-    dirty = true;
+    SetDirty();
   }
   if (constants.blend_dst_factor_alpha != state.dst_factor_alpha)
   {
     constants.blend_dst_factor_alpha = state.dst_factor_alpha;
-    dirty = true;
+    SetDirty();
   }
   if (constants.blend_subtract != state.subtract)
   {
     constants.blend_subtract = state.subtract;
-    dirty = true;
+    SetDirty();
   }
   if (constants.blend_subtract_alpha != state.subtract_alpha)
   {
     constants.blend_subtract_alpha = state.subtract_alpha;
-    dirty = true;
+    SetDirty();
   }
   if (constants.logic_op_enable != state.logic_op_enable)
   {
     constants.logic_op_enable = state.logic_op_enable;
-    dirty = true;
+    SetDirty();
   }
   if (constants.logic_op_mode != state.logic_mode)
   {
     constants.logic_op_mode = state.logic_mode;
-    dirty = true;
+    SetDirty();
   }
   m_dest_alpha_dirty = true;
 }
@@ -523,7 +523,7 @@ void PixelShaderManager::SetBoundingBoxActive(bool active)
     return;
 
   constants.bounding_box = active;
-  dirty = true;
+  SetDirty();
 }
 
 void PixelShaderManager::DoState(PointerWrap& p)

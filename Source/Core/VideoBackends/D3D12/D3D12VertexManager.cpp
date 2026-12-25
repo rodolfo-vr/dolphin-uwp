@@ -227,17 +227,42 @@ void VertexManager::UpdatePixelShaderConstants()
   auto& system = Core::System::GetInstance();
   auto& pixel_shader_manager = system.GetPixelShaderManager();
 
-  if (!pixel_shader_manager.dirty || !ReserveConstantStorage())
+  if (!pixel_shader_manager.dirty)
     return;
 
+  // Copying the constants to the upload heap is slow, and many games only go back and forth between
+  // a few textures. The buffer space of a command list is not used again before it has finished, so
+  // a copy from the same command list with the same content is still good.
+  const PixelShaderConstants& constants = pixel_shader_manager.constants;
+  const u64 command_list = g_dx_context->GetCurrentFenceValue();
+  static_assert(sizeof(constants.texdims) == 128 && sizeof(constants.pack2) == 128);
+  for (const PixelConstantsCopy& copy : m_pixel_constants_copies)
   {
-    Gfx::GetInstance()->SetConstantBuffer(0, m_uniform_stream_buffer.GetCurrentGPUPointer());
-    std::memcpy(m_uniform_stream_buffer.GetCurrentHostPointer(), &pixel_shader_manager.constants,
-                sizeof(PixelShaderConstants));
-    m_uniform_stream_buffer.CommitMemory(sizeof(PixelShaderConstants));
-    ADDSTAT(g_stats.this_frame.bytes_uniform_streamed, sizeof(PixelShaderConstants));
-    pixel_shader_manager.dirty = false;
+    if (copy.version == pixel_shader_manager.non_texture_version &&
+        copy.command_list == command_list && copy.texdims == constants.texdims &&
+        copy.pack2 == constants.pack2)
+    {
+      Gfx::GetInstance()->SetConstantBuffer(0, copy.address);
+      pixel_shader_manager.dirty = false;
+      return;
+    }
   }
+
+  if (!ReserveConstantStorage())
+    return;
+
+  const D3D12_GPU_VIRTUAL_ADDRESS address = m_uniform_stream_buffer.GetCurrentGPUPointer();
+  Gfx::GetInstance()->SetConstantBuffer(0, address);
+  std::memcpy(m_uniform_stream_buffer.GetCurrentHostPointer(), &constants,
+              sizeof(PixelShaderConstants));
+  m_uniform_stream_buffer.CommitMemory(sizeof(PixelShaderConstants));
+  ADDSTAT(g_stats.this_frame.bytes_uniform_streamed, sizeof(PixelShaderConstants));
+  pixel_shader_manager.dirty = false;
+
+  m_pixel_constants_copies[m_next_pixel_constants_copy] = {
+      pixel_shader_manager.non_texture_version, command_list, constants.texdims, constants.pack2,
+      address};
+  m_next_pixel_constants_copy = (m_next_pixel_constants_copy + 1) % m_pixel_constants_copies.size();
 }
 
 void VertexManager::UpdateCustomShaderConstants()

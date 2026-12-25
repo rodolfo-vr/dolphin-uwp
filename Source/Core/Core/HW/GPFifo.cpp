@@ -5,6 +5,9 @@
 
 #include <cstddef>
 #include <cstring>
+#if defined(_MSC_VER) && defined(_M_X86_64)
+#include <intrin.h>
+#endif
 
 #include "Common/ChunkFile.h"
 #include "Common/CommonTypes.h"
@@ -96,6 +99,11 @@ void GPFifoManager::UpdateGatherPipe()
   {
     if (m_burst_blocks_left != 0)
     {
+#if defined(_MSC_VER) && defined(_M_X86_64)
+      // The GPU thread has read these cache lines last, fetching them back takes a while
+      if ((reinterpret_cast<uintptr_t>(m_burst_ptr) & 63) == 0)
+        _m_prefetchw(m_burst_ptr + 4 * 64);
+#endif
       std::memcpy(m_burst_ptr, source, GATHER_PIPE_SIZE);
       m_burst_ptr += GATHER_PIPE_SIZE;
       m_burst_pending += GATHER_PIPE_SIZE;

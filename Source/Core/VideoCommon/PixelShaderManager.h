@@ -53,12 +53,21 @@ public:
 
   PixelShaderConstants constants{};
   bool dirty = false;
+  // Counts the changes of everything but the texture constants (texdims and the sampler states in
+  // pack2). Constants with the same number and the same texture constants are the same.
+  u32 non_texture_version = 0;
 
   // Constants for custom shaders
   std::span<u8> custom_constants;
   bool custom_constants_dirty = false;
 
 private:
+  void SetDirty()
+  {
+    dirty = true;
+    ++non_texture_version;
+  }
+
   bool m_fog_range_adjusted_changed = false;
   bool m_viewport_changed = false;
   bool m_indirect_dirty = false;
