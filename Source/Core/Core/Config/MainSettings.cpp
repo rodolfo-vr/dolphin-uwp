@@ -222,6 +222,9 @@ const Info<int> MAIN_XBOX_THREAD_PLACEMENT{{System::Main, "Core", "XboxThreadPla
 // Emulated CPU cycles between two checks of the CPU - GPU distance. Every check ends the time slice of
 // the CPU, 1000 cycles cost a tenth of the CPU thread on the console.
 const Info<int> MAIN_XBOX_SYNC_GPU_SLOT{{System::Main, "Core", "XboxSyncGpuSlot"}, 1000};
+// How many 32 byte blocks of the FIFO the GPU thread takes at once. One at a time, the bookkeeping
+// took up to 40 % of the thread and kept both threads fighting for the same cache lines.
+const Info<int> MAIN_XBOX_FIFO_BATCH{{System::Main, "Core", "XboxFifoBatch"}, 1};
 // Loads that miss the cache in a loop: "address:distance,..." in hex, the line at distance is
 // prefetched.
 const Info<std::string> MAIN_XBOX_PREFETCH{{System::Main, "Core", "XboxPrefetch"}, ""};

@@ -439,6 +439,19 @@ bool CommandProcessorManager::IsInterruptWaiting() const
   return m_interrupt_waiting.IsSet();
 }
 
+// Both threads come here for every block of the FIFO. Only a change is written, or the flags take
+// the cache line away from the other thread every time.
+static void UpdateWatermarks(SCPFifoStruct& fifo)
+{
+  const u32 distance = fifo.CPReadWriteDistance.load(std::memory_order_relaxed);
+  const u32 high = distance > fifo.CPHiWatermark;
+  const u32 low = distance < fifo.CPLoWatermark;
+  if (fifo.bFF_HiWatermark.load(std::memory_order_relaxed) != high)
+    fifo.bFF_HiWatermark.store(high, std::memory_order_relaxed);
+  if (fifo.bFF_LoWatermark.load(std::memory_order_relaxed) != low)
+    fifo.bFF_LoWatermark.store(low, std::memory_order_relaxed);
+}
+
 void CommandProcessorManager::SetCPStatusFromGPU()
 {
   // breakpoint
@@ -476,12 +489,7 @@ void CommandProcessorManager::SetCPStatusFromGPU()
   }
 
   // overflow & underflow check
-  m_fifo.bFF_HiWatermark.store(
-      (m_fifo.CPReadWriteDistance.load(std::memory_order_relaxed) > m_fifo.CPHiWatermark),
-      std::memory_order_relaxed);
-  m_fifo.bFF_LoWatermark.store(
-      (m_fifo.CPReadWriteDistance.load(std::memory_order_relaxed) < m_fifo.CPLoWatermark),
-      std::memory_order_relaxed);
+  UpdateWatermarks(m_fifo);
 
   bool bpInt = m_fifo.bFF_Breakpoint.load(std::memory_order_relaxed) &&
                m_fifo.bFF_BPInt.load(std::memory_order_relaxed);
@@ -514,12 +522,7 @@ void CommandProcessorManager::SetCPStatusFromGPU()
 void CommandProcessorManager::SetCPStatusFromCPU()
 {
   // overflow & underflow check
-  m_fifo.bFF_HiWatermark.store(
-      (m_fifo.CPReadWriteDistance.load(std::memory_order_relaxed) > m_fifo.CPHiWatermark),
-      std::memory_order_relaxed);
-  m_fifo.bFF_LoWatermark.store(
-      (m_fifo.CPReadWriteDistance.load(std::memory_order_relaxed) < m_fifo.CPLoWatermark),
-      std::memory_order_relaxed);
+  UpdateWatermarks(m_fifo);
 
   bool bpInt = m_fifo.bFF_Breakpoint.load(std::memory_order_relaxed) &&
                m_fifo.bFF_BPInt.load(std::memory_order_relaxed);
