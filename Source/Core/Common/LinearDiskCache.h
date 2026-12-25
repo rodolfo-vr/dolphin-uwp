@@ -150,8 +150,15 @@ private:
     {
       // Null-terminator is intentionally not copied.
       std::memcpy(&id, "DCAC", sizeof(u32));
+#ifdef DOLPHIN_UWP
+      // Kept over updates of this app, so that games do not stutter again after each of them.
+      // Change this when the shader generators or the files change.
+      static constexpr char SHADER_VERSION[] = "xbox-one-s shaders 1";
+      std::memcpy(ver, SHADER_VERSION, sizeof(SHADER_VERSION));
+#else
       std::memcpy(ver, Common::GetScmRevGitStr().c_str(),
                   std::min(Common::GetScmRevGitStr().size(), sizeof(ver)));
+#endif
     }
 
     u32 id = 0;
