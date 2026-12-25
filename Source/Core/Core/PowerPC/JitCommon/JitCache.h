@@ -154,6 +154,18 @@ public:
   static constexpr u32 FAST_BLOCK_MAP_FALLBACK_ELEMENTS = 0x10000;
   static constexpr u32 FAST_BLOCK_MAP_FALLBACK_MASK = FAST_BLOCK_MAP_FALLBACK_ELEMENTS - 1;
 
+  // Small table in front of the map of all entry points, for the dispatcher of Jit64. The map is
+  // spread over so many pages that nearly every lookup misses the TLB and the cache.
+  struct DispatchCacheEntry
+  {
+    u64 key = ~u64{0};  // feature flags << 32 | address
+    const u8* entry = nullptr;
+  };
+  static_assert(sizeof(DispatchCacheEntry) == 16);
+  static constexpr u32 DISPATCH_CACHE_ELEMENTS = 0x1000;
+  static constexpr u32 DISPATCH_CACHE_ADDRESS_MASK = (DISPATCH_CACHE_ELEMENTS - 1) << 2;
+  const DispatchCacheEntry* GetDispatchCache() const { return m_dispatch_cache.data(); }
+
   explicit JitBaseBlockCache(JitBase& jit);
   virtual ~JitBaseBlockCache();
 
@@ -235,6 +247,8 @@ private:
   // know where to jump based on pc and msr bits.
   Common::LazyMemoryRegion m_entry_points_arena;
   u8** m_entry_points_ptr = nullptr;
+
+  std::array<DispatchCacheEntry, DISPATCH_CACHE_ELEMENTS> m_dispatch_cache;
 
   // An alternative for the above but without a shm segment
   // in case the shm memory region couldn't be allocated.

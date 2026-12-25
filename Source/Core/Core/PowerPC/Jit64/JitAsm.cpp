@@ -120,6 +120,16 @@ void Jit64AsmRoutineManager::Generate()
       MOV(32, R(RSCRATCH_EXTRA), PPCSTATE(pc));
       OR(64, R(RSCRATCH_EXTRA), R(RSCRATCH2));
 
+      // Most of the time the target is in the small table. No guest register is live here.
+      MOV(32, R(RSCRATCH), R(RSCRATCH_EXTRA));
+      AND(32, R(RSCRATCH), Imm32(JitBaseBlockCache::DISPATCH_CACHE_ADDRESS_MASK));
+      MOV(64, R(RSCRATCH2), ImmPtr(m_jit.GetBlockCache()->GetDispatchCache()));
+      LEA(64, R8, MComplex(RSCRATCH2, RSCRATCH, SCALE_4, 0));
+      CMP(64, MDisp(R8, 0), R(RSCRATCH_EXTRA));
+      FixupBranch not_in_small_table = J_CC(CC_NE);
+      JMPptr(MDisp(R8, 8));
+      SetJumpTarget(not_in_small_table);
+
       u64 icache = reinterpret_cast<u64>(m_jit.GetBlockCache()->GetEntryPoints());
       MOV(64, R(RSCRATCH2), Imm64(icache));
       // The entry points map is indexed by ((feature_flags << 30) | (pc >> 2)).
@@ -173,6 +183,8 @@ void Jit64AsmRoutineManager::Generate()
     else
     {
       // Success; branch to the block we found.
+      MOV(64, MDisp(R8, 0), R(RSCRATCH_EXTRA));
+      MOV(64, MDisp(R8, 8), R(RSCRATCH));
       JMPptr(R(RSCRATCH));
     }
 

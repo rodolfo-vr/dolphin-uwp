@@ -92,6 +92,7 @@ void JitBaseBlockCache::Clear()
 
   valid_block.ClearAll();
 
+  m_dispatch_cache.fill({});
   if (m_entry_points_ptr)
     m_entry_points_arena.Clear();
 }
@@ -497,6 +498,11 @@ void JitBaseBlockCache::UnlinkBlock(const JitBlock& block)
 
 void JitBaseBlockCache::DestroyBlock(JitBlock& block)
 {
+  DispatchCacheEntry& cached =
+      m_dispatch_cache[(block.effectiveAddress & DISPATCH_CACHE_ADDRESS_MASK) >> 2];
+  if (static_cast<u32>(cached.key) == block.effectiveAddress)
+    cached = {};
+
   if (m_entry_points_ptr)
   {
     if (m_entry_points_ptr[block.fast_block_map_index] == block.normalEntry)

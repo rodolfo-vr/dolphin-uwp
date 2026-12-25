@@ -703,15 +703,39 @@ void Jit64::WriteExitDestInRSCRATCH(bool bl, u32 after)
   }
 
   SUB(32, PPCSTATE(downcount), Imm32(js.downcountAmount));
+
+  const u8* dispatcher = asm_routines.dispatcher;
+  if (blocks.GetEntryPoints() && !IsDebuggingEnabled())
+  {
+    // A lookup of its own for every indirect branch, so that the CPU can predict each of them. All
+    // registers have been flushed. The flags still belong to the downcount.
+    SwitchToFarCode();
+    dispatcher = GetCodePtr();
+    J_CC(CC_LE, asm_routines.dispatcher);
+    MOV(32, R(RSCRATCH), PPCSTATE(pc));
+    MOV(32, R(RSCRATCH2), R(RSCRATCH));
+    AND(32, R(RSCRATCH2), Imm32(JitBaseBlockCache::DISPATCH_CACHE_ADDRESS_MASK));
+    if (m_ppc_state.feature_flags != 0)
+    {
+      MOV(64, R(RSCRATCH_EXTRA), Imm64(u64(m_ppc_state.feature_flags) << 32));
+      OR(64, R(RSCRATCH), R(RSCRATCH_EXTRA));
+    }
+    MOV(64, R(R8), ImmPtr(blocks.GetDispatchCache()));
+    CMP(64, MComplex(R8, RSCRATCH2, SCALE_4, 0), R(RSCRATCH));
+    J_CC(CC_NE, asm_routines.dispatcher_no_timing_check);
+    JMPptr(MComplex(R8, RSCRATCH2, SCALE_4, 8));
+    SwitchToNearCode();
+  }
+
   if (bl)
   {
-    CALL(asm_routines.dispatcher);
+    CALL(dispatcher);
     POP(RSCRATCH);
     JustWriteExit(after, false, 0);
   }
   else
   {
-    JMP(asm_routines.dispatcher);
+    JMP(dispatcher, true);
   }
 }
 
