@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstring>
+#include <emmintrin.h>
 
 #include "Common/Assert.h"
 #include "Common/BlockingLoop.h"
@@ -49,6 +50,7 @@ void FifoManager::RefreshConfig()
   m_config_sync_gpu_min_distance = Config::Get(Config::MAIN_SYNC_GPU_MIN_DISTANCE);
   m_config_sync_gpu_overclock = Config::Get(Config::MAIN_SYNC_GPU_OVERCLOCK);
   m_time_slot = std::clamp(Config::Get(Config::MAIN_XBOX_SYNC_GPU_SLOT), 1000, 200000);
+  m_wake_batch = static_cast<u32>(std::clamp(Config::Get(Config::MAIN_XBOX_WAKE_BATCH), 1, 256));
   m_fifo_batch = static_cast<u32>(std::clamp(Config::Get(Config::MAIN_XBOX_FIFO_BATCH), 1, 64));
 }
 
@@ -78,6 +80,7 @@ void FifoManager::DoState(PointerWrap& p)
 
 void FifoManager::PauseAndLock()
 {
+  FlushBursts();
   SyncGPU(SyncGPUReason::Other);
   EmulatorState(false);
 
@@ -322,6 +325,36 @@ void FifoManager::RunGpuLoop()
           auto& fifo = command_processor.GetFifo();
           command_processor.SetCPStatusFromGPU();
 
+          // Only start on a few blocks if the CPU thread asks for it
+          if (m_wake_batch > 1)
+          {
+            if (m_drain.load(std::memory_order_relaxed))
+            {
+              m_drain.store(false, std::memory_order_seq_cst);
+            }
+            else if (fifo.CPReadWriteDistance.load(std::memory_order_relaxed) <
+                     m_wake_batch * GPFifo::GATHER_PIPE_SIZE)
+            {
+              if (m_drawn_since_flush)
+              {
+                m_drawn_since_flush = false;
+                g_vertex_manager->Flush();
+                g_framebuffer_manager->RefreshPeekCache();
+              }
+              // The CPU thread may be waiting for these ticks, same as with an empty fifo below
+              if (m_sync_ticks.load() > 0)
+              {
+                const int old = m_sync_ticks.exchange(0);
+                if (old >= m_config_sync_gpu_max_distance)
+                  m_sync_wakeup_event.Set();
+              }
+              for (int i = 0; i < 32; ++i)
+                _mm_pause();
+              return;
+            }
+            m_drawn_since_flush = true;
+          }
+
           // check if we are able to run this buffer
           while (!command_processor.IsInterruptWaiting() &&
                  fifo.bFF_GPReadEnable.load(std::memory_order_relaxed) &&
@@ -393,6 +426,10 @@ void FifoManager::RunGpuLoop()
             AsyncRequests::GetInstance()->PullEvents();
           }
 
+          // Something is left (interrupt, breakpoint, sync): go on with it as soon as possible
+          if (m_wake_batch > 1 && fifo.CPReadWriteDistance.load(std::memory_order_relaxed) != 0)
+            m_drain.store(true, std::memory_order_seq_cst);
+
           // fast skip remaining GPU time if fifo is empty
           if (m_sync_ticks.load() > 0)
           {
@@ -412,6 +449,7 @@ void FifoManager::RunGpuLoop()
 
 void FifoManager::FlushGpu()
 {
+  FlushBursts();
   if (!m_system.IsDualCoreMode() || m_use_deterministic_gpu_thread)
     return;
 
@@ -432,6 +470,20 @@ bool AtBreakpoint(Core::System& system)
           fifo.CPBreakpoint.load(std::memory_order_relaxed));
 }
 
+void FifoManager::RunGpuForBurst()
+{
+  // With 1 nothing is ever waiting, and FlushBursts has nothing to do
+  if (m_wake_batch > 1 && ++m_bursts_waiting < m_wake_batch)
+    return;
+  RunGpu();
+}
+
+void FifoManager::FlushBursts()
+{
+  if (m_bursts_waiting != 0)
+    RunGpu();
+}
+
 void FifoManager::RunGpu()
 {
   const bool is_dual_core = m_system.IsDualCoreMode();
@@ -439,6 +491,11 @@ void FifoManager::RunGpu()
   // wake up GPU thread
   if (is_dual_core && !m_use_deterministic_gpu_thread)
   {
+    if (m_wake_batch > 1)
+    {
+      m_bursts_waiting = 0;
+      m_drain.store(true, std::memory_order_seq_cst);
+    }
     m_gpu_mainloop.Wakeup();
   }
 
@@ -601,6 +658,7 @@ void FifoManager::SyncGPUCallback(Core::System& system, u64 ticks, s64 cyclesLat
 
 void FifoManager::SyncGPUForRegisterAccess()
 {
+  FlushBursts();
   SyncGPU(SyncGPUReason::Other);
 
   if (!m_system.IsDualCoreMode() || m_use_deterministic_gpu_thread)

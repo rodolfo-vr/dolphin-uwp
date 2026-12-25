@@ -225,6 +225,10 @@ const Info<int> MAIN_XBOX_SYNC_GPU_SLOT{{System::Main, "Core", "XboxSyncGpuSlot"
 // How many 32 byte blocks of the FIFO the GPU thread takes at once. One at a time, the bookkeeping
 // took up to 40 % of the thread and kept both threads fighting for the same cache lines.
 const Info<int> MAIN_XBOX_FIFO_BATCH{{System::Main, "Core", "XboxFifoBatch"}, 1};
+// How many 32 byte blocks the CPU thread collects before it calls the GPU thread. With every single
+// block the GPU thread drained the FIFO at once, went back to its busy loop and fought for the cache
+// lines that the CPU thread writes for the next block. 1 = as before.
+const Info<int> MAIN_XBOX_WAKE_BATCH{{System::Main, "Core", "XboxWakeBatch"}, 1};
 // Loads that miss the cache in a loop: "address:distance,..." in hex, the line at distance is
 // prefetched.
 const Info<std::string> MAIN_XBOX_PREFETCH{{System::Main, "Core", "XboxPrefetch"}, ""};

@@ -348,6 +348,9 @@ void CoreTimingManager::Advance()
 {
   CPUThreadConfigCallback::CheckForConfigChanges();
 
+  // The GPU thread gets the last few blocks of the time slice as well
+  m_system.GetFifo().FlushBursts();
+
   MoveEvents();
 
   auto& power_pc = m_system.GetPowerPC();
