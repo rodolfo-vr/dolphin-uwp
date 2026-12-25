@@ -190,5 +190,6 @@ private:
     D3D12_GPU_DESCRIPTOR_HANDLE gpu_handle = {};
   };
   std::array<SRVTable, 256> m_srv_tables;
+  bool m_reuse_srv_tables = true;
 };
 }  // namespace DX12

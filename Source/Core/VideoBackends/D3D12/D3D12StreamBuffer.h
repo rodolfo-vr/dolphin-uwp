@@ -43,6 +43,9 @@ public:
   static constexpr int XBOX_REPLACE_AFTER_STALL = 128;
   static constexpr int XBOX_WARM_UP = 2048;
   static constexpr int XBOX_RESIDENT = 4096;
+  // For comparisons: make every texture table and every copy of the pixel constants anew
+  static constexpr int XBOX_NO_TABLE_CACHE = 8192;
+  static constexpr int XBOX_NO_CONSTANTS_CACHE = 16384;
 
   // Replaces the buffer by a new one. The old one is released when the GPU is done with it.
   bool Recreate();

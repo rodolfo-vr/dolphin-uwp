@@ -25,7 +25,11 @@
 
 namespace DX12
 {
-VertexManager::VertexManager() = default;
+VertexManager::VertexManager()
+    : m_reuse_pixel_constants((Config::Get(Config::GFX_HACK_XBOX_UPLOAD_HEAP) &
+                               StreamBuffer::XBOX_NO_CONSTANTS_CACHE) == 0)
+{
+}
 
 VertexManager::~VertexManager() = default;
 
@@ -238,7 +242,7 @@ void VertexManager::UpdatePixelShaderConstants()
   static_assert(sizeof(constants.texdims) == 128 && sizeof(constants.pack2) == 128);
   for (const PixelConstantsCopy& copy : m_pixel_constants_copies)
   {
-    if (copy.version == pixel_shader_manager.non_texture_version &&
+    if (m_reuse_pixel_constants && copy.version == pixel_shader_manager.non_texture_version &&
         copy.command_list == command_list && copy.texdims == constants.texdims &&
         copy.pack2 == constants.pack2)
     {

@@ -15,6 +15,7 @@
 #include "VideoBackends/D3D12/Common.h"
 #include "VideoBackends/D3D12/D3D12BoundingBox.h"
 #include "VideoBackends/D3D12/D3D12PerfQuery.h"
+#include "VideoBackends/D3D12/D3D12StreamBuffer.h"
 #include "VideoBackends/D3D12/D3D12SwapChain.h"
 #include "VideoBackends/D3D12/D3D12VertexManager.h"
 #include "VideoBackends/D3D12/DX12Context.h"
@@ -39,6 +40,8 @@ Gfx::Gfx(std::unique_ptr<SwapChain> swap_chain, float backbuffer_scale)
     : m_backbuffer_scale(backbuffer_scale), m_swap_chain(std::move(swap_chain))
 {
   m_state.root_signature = g_dx_context->GetGXRootSignature();
+  m_reuse_srv_tables = (Config::Get(Config::GFX_HACK_XBOX_UPLOAD_HEAP) &
+                        StreamBuffer::XBOX_NO_TABLE_CACHE) == 0;
 
   for (u32 i = 0; i < VideoCommon::MAX_PIXEL_SHADER_SAMPLERS; i++)
   {
@@ -756,7 +759,7 @@ bool Gfx::UpdateSRVDescriptorTable()
   for (const D3D12_CPU_DESCRIPTOR_HANDLE& handle : m_state.textures)
     hash = (hash ^ handle.ptr) * 0x9E3779B97F4A7C15;
   SRVTable& table = m_srv_tables[(hash >> 48) % m_srv_tables.size()];
-  if (table.command_list == command_list &&
+  if (m_reuse_srv_tables && table.command_list == command_list &&
       std::memcmp(table.textures.data(), m_state.textures.data(), sizeof(table.textures)) == 0)
   {
     m_state.srv_descriptor_base = table.gpu_handle;

@@ -73,6 +73,7 @@ protected:
   };
   std::array<PixelConstantsCopy, 8> m_pixel_constants_copies;
   size_t m_next_pixel_constants_copy = 0;
+  bool m_reuse_pixel_constants = true;
 };
 
 }  // namespace DX12
