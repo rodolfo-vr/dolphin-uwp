@@ -31,14 +31,13 @@ struct SCPFifoStruct
   std::atomic<u32> CPEnd = 0;
   u32 CPHiWatermark = 0;
   u32 CPLoWatermark = 0;
-  // The CPU thread writes one of these, the GPU thread another one, all the time: a cache line each
-  alignas(64) std::atomic<u32> CPReadWriteDistance = 0;
-  alignas(64) std::atomic<u32> CPWritePointer = 0;
-  alignas(64) std::atomic<u32> CPReadPointer = 0;
+  std::atomic<u32> CPReadWriteDistance = 0;
+  std::atomic<u32> CPWritePointer = 0;
+  std::atomic<u32> CPReadPointer = 0;
   std::atomic<u32> CPBreakpoint = 0;
   std::atomic<u32> SafeCPReadPointer = 0;
 
-  alignas(64) std::atomic<u32> bFF_GPLinkEnable = 0;
+  std::atomic<u32> bFF_GPLinkEnable = 0;
   std::atomic<u32> bFF_GPReadEnable = 0;
   std::atomic<u32> bFF_BPEnable = 0;
   std::atomic<u32> bFF_BPInt = 0;
