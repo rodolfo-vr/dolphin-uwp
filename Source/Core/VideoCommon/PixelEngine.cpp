@@ -13,6 +13,7 @@
 #include "Core/ConfigManager.h"
 #include "Core/Core.h"
 #include "Core/CoreTiming.h"
+#include "Core/HW/GPFifo.h"
 #include "Core/HW/MMIO.h"
 #include "Core/HW/ProcessorInterface.h"
 #include "Core/System.h"
@@ -122,7 +123,11 @@ void PixelEngineManager::RegisterMMIO(MMIO::Mapping* mmio, u32 base)
   }
 
   // Control register
-  mmio->Register(base | PE_CTRL_REGISTER, MMIO::DirectRead<u16>(&m_control.hex),
+  mmio->Register(base | PE_CTRL_REGISTER, MMIO::ComplexRead<u16>([](Core::System& system, u32) {
+                   // Whoever waits for the GPU here also waits for the last blocks in the FIFO
+                   system.GetGPFifo().PublishBursts();
+                   return system.GetPixelEngine().m_control.hex;
+                 }),
                  MMIO::ComplexWrite<u16>([](Core::System& system, u32, u16 val) {
                    auto& pe = system.GetPixelEngine();
 
@@ -144,7 +149,11 @@ void PixelEngineManager::RegisterMMIO(MMIO::Mapping* mmio, u32 base)
                  }));
 
   // Token register, readonly.
-  mmio->Register(base | PE_TOKEN_REG, MMIO::DirectRead<u16>(&m_token), MMIO::InvalidWrite<u16>());
+  mmio->Register(base | PE_TOKEN_REG, MMIO::ComplexRead<u16>([](Core::System& system, u32) {
+                   system.GetGPFifo().PublishBursts();
+                   return system.GetPixelEngine().m_token;
+                 }),
+                 MMIO::InvalidWrite<u16>());
 
   // BBOX registers, readonly and need to update a flag.
   for (int i = 0; i < 4; ++i)

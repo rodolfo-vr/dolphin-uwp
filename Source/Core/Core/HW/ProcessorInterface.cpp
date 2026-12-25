@@ -74,7 +74,10 @@ void ProcessorInterfaceManager::Init()
 
 void ProcessorInterfaceManager::RegisterMMIO(MMIO::Mapping* mmio, u32 base)
 {
-  mmio->Register(base | PI_INTERRUPT_CAUSE, MMIO::DirectRead<u32>(&m_interrupt_cause),
+  mmio->Register(base | PI_INTERRUPT_CAUSE, MMIO::ComplexRead<u32>([](Core::System& system, u32) {
+                   system.GetGPFifo().PublishBursts();
+                   return system.GetProcessorInterface().m_interrupt_cause;
+                 }),
                  MMIO::ComplexWrite<u32>([](Core::System& system, u32, u32 val) {
                    auto& processor_interface = system.GetProcessorInterface();
                    processor_interface.m_interrupt_cause &= ~val;
