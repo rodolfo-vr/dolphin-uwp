@@ -21,6 +21,10 @@
 
 namespace GPFifo
 {
+// Blocks that have to be left before the end of the FIFO for the direct mode: more than the JIT and the
+// interpreter write between two checks of the pipe
+constexpr u32 DIRECT_MODE_MARGIN = GATHER_PIPE_EXTRA_SIZE / GATHER_PIPE_SIZE + 1;
+
 GPFifoManager::GPFifoManager(Core::System& system) : m_system(system)
 {
 }
@@ -38,20 +42,28 @@ GPFifoManager::GPFifoManager(Core::System& system) : m_system(system)
 
 size_t GPFifoManager::GetGatherPipeCount()
 {
-  return m_system.GetPPCState().gather_pipe_ptr - m_gather_pipe;
+  const auto& ppc_state = m_system.GetPPCState();
+  return ppc_state.gather_pipe_ptr - ppc_state.gather_pipe_base_ptr;
 }
 
 void GPFifoManager::SetGatherPipeCount(size_t size)
 {
-  m_system.GetPPCState().gather_pipe_ptr = m_gather_pipe + size;
+  auto& ppc_state = m_system.GetPPCState();
+  ppc_state.gather_pipe_ptr = ppc_state.gather_pipe_base_ptr + size;
 }
 
 void GPFifoManager::DoState(PointerWrap& p)
 {
   if (p.IsReadMode())
+  {
     m_burst_pending = m_burst_blocks_left = 0;
+    m_direct_mode = false;
+    m_system.GetPPCState().gather_pipe_base_ptr = m_gather_pipe;
+  }
   else
+  {
     EndBursts();
+  }
 
   p.Do(m_gather_pipe);
   u32 pipe_count = static_cast<u32>(GetGatherPipeCount());
@@ -62,8 +74,9 @@ void GPFifoManager::DoState(PointerWrap& p)
 void GPFifoManager::Init()
 {
   m_burst_pending = m_burst_blocks_left = 0;
-  ResetGatherPipe();
+  m_direct_mode = false;
   m_system.GetPPCState().gather_pipe_base_ptr = m_gather_pipe;
+  ResetGatherPipe();
   memset(m_gather_pipe, 0, sizeof(m_gather_pipe));
 }
 
@@ -94,6 +107,26 @@ void GPFifoManager::ResetGatherPipe()
 void GPFifoManager::UpdateGatherPipe()
 {
   size_t pipe_count = GetGatherPipeCount();
+
+  if (m_direct_mode)
+  {
+    const u32 bytes = static_cast<u32>(pipe_count) & ~(GATHER_PIPE_SIZE - 1);
+    m_system.GetPPCState().gather_pipe_base_ptr += bytes;
+    m_burst_ptr += bytes;
+    m_burst_blocks_left -= bytes / GATHER_PIPE_SIZE;
+    m_burst_pending += bytes;
+#if defined(_MSC_VER) && defined(_M_X86_64)
+    // The GPU thread has read these cache lines last, fetching them back takes a while
+    if ((reinterpret_cast<uintptr_t>(m_burst_ptr) & 32) == 0)
+      _m_prefetchw(m_burst_ptr + 4 * 64);
+#endif
+    if (m_burst_blocks_left < DIRECT_MODE_MARGIN)
+      LeaveDirectMode();
+    if (m_burst_pending >= m_burst_limit)
+      PublishBursts();
+    return;
+  }
+
   const u8* source = m_gather_pipe;
   for (; pipe_count >= GATHER_PIPE_SIZE; pipe_count -= GATHER_PIPE_SIZE, source += GATHER_PIPE_SIZE)
   {
@@ -128,6 +161,8 @@ void GPFifoManager::UpdateGatherPipe()
     if (m_burst_limit > GATHER_PIPE_SIZE)
       StartBursts();
   }
+  // From here on without the copy, if possible
+  const bool enter_direct_mode = m_burst_linked && m_burst_blocks_left > DIRECT_MODE_MARGIN;
 
   // Move back the spill bytes. There are less than 32 of them and room for more behind them.
   if (source != m_gather_pipe)
@@ -141,6 +176,31 @@ void GPFifoManager::UpdateGatherPipe()
     }
   }
   SetGatherPipeCount(pipe_count);
+
+  if (enter_direct_mode)
+    EnterDirectMode();
+}
+
+void GPFifoManager::EnterDirectMode()
+{
+  auto& ppc_state = m_system.GetPPCState();
+  const size_t pipe_count = GetGatherPipeCount();
+  std::memcpy(m_burst_ptr, m_gather_pipe, pipe_count);
+  ppc_state.gather_pipe_base_ptr = m_burst_ptr;
+  SetGatherPipeCount(pipe_count);
+  m_direct_mode = true;
+}
+
+void GPFifoManager::LeaveDirectMode()
+{
+  if (!m_direct_mode)
+    return;
+  auto& ppc_state = m_system.GetPPCState();
+  const size_t pipe_count = GetGatherPipeCount();
+  std::memcpy(m_gather_pipe, ppc_state.gather_pipe_base_ptr, pipe_count);
+  ppc_state.gather_pipe_base_ptr = m_gather_pipe;
+  SetGatherPipeCount(pipe_count);
+  m_direct_mode = false;
 }
 
 void GPFifoManager::StartBursts()
@@ -177,6 +237,7 @@ void GPFifoManager::PublishBursts()
 
 void GPFifoManager::EndBursts()
 {
+  LeaveDirectMode();
   PublishBursts();
   m_burst_blocks_left = 0;
 }

@@ -62,6 +62,8 @@ public:
 
 private:
   void StartBursts();
+  void EnterDirectMode();
+  void LeaveDirectMode();
 
   size_t GetGatherPipeCount();
   void SetGatherPipeCount(size_t size);
@@ -74,6 +76,11 @@ private:
   u32 m_burst_pending = 0;      // bytes in memory the pointers do not cover yet
   u32 m_burst_limit = GATHER_PIPE_SIZE;
   bool m_burst_linked = false;
+
+  // In the direct mode the pointers of the gather pipe point right into the FIFO in memory, so that
+  // nothing has to be copied. Only for the FIFO the GPU is reading: up to a pipe full of bytes
+  // behind the write pointer is written early, and there is always room for that in this one.
+  bool m_direct_mode = false;
 
   Core::System& m_system;
 };
