@@ -919,143 +919,17 @@ void EmuCodeBlock::ConvertSingleToDouble(X64Reg dst, X64Reg src, bool src_is_gpr
   MOVDDUP(dst, R(dst));
 }
 
-alignas(16) static const u64 psDoubleExp[2] = {Common::DOUBLE_EXP, 0};
-alignas(16) static const u64 psDoubleFrac[2] = {Common::DOUBLE_FRAC, 0};
-alignas(16) static const u64 psDoubleNoSign[2] = {~Common::DOUBLE_SIGN, 0};
-
-alignas(16) static const u32 psFloatExp[4] = {Common::FLOAT_EXP, 0, 0, 0};
-alignas(16) static const u32 psFloatFrac[4] = {Common::FLOAT_FRAC, 0, 0, 0};
-alignas(16) static const u32 psFloatNoSign[4] = {~Common::FLOAT_SIGN, 0, 0, 0};
-
-// TODO: it might be faster to handle FPRF in the same way as CR is currently handled for integer,
-// storing the result of each floating point op and calculating it when needed. This is trickier
-// than for integers though, because there's 32 possible FPRF bit combinations but only 9 categories
-// of floating point values. Fortunately, PPCAnalyzer can optimize out a large portion of FPRF
-// calculations, so maybe this isn't quite that necessary.
+// Only notes the result. PowerPCState::FlushFPRF classifies it when something needs the FPRF field.
+// Doing that right here takes about 170 bytes of code for every result, and nearly all of these
+// results are never looked at.
 void EmuCodeBlock::SetFPRF(Gen::X64Reg xmm, bool single)
 {
-  const int input_size = single ? 32 : 64;
-
-  AND(32, PPCSTATE(fpscr), Imm32(~FPRF_MASK));
-
-  FixupBranch continue1, continue2, continue3, continue4;
-  if (cpu_info.bSSE4_1)
-  {
-    MOVQ_xmm(R(RSCRATCH), xmm);
-    // Get the sign bit; almost all the branches need it.
-    SHR(input_size, R(RSCRATCH), Imm8(input_size - 1));
-    if (single)
-      PTEST(xmm, MConst(psFloatExp));
-    else
-      PTEST(xmm, MConst(psDoubleExp));
-    FixupBranch maxExponent = J_CC(CC_C);
-    FixupBranch zeroExponent = J_CC(CC_Z);
-
-    // Nice normalized number: sign ? PPC_FPCLASS_NN : PPC_FPCLASS_PN;
-    LEA(32, RSCRATCH,
-        MScaled(RSCRATCH, Common::PPC_FPCLASS_NN - Common::PPC_FPCLASS_PN, Common::PPC_FPCLASS_PN));
-    continue1 = J();
-
-    SetJumpTarget(maxExponent);
-    if (single)
-      PTEST(xmm, MConst(psFloatFrac));
-    else
-      PTEST(xmm, MConst(psDoubleFrac));
-    FixupBranch notNAN = J_CC(CC_Z);
-
-    // Max exponent + mantissa: PPC_FPCLASS_QNAN
-    MOV(32, R(RSCRATCH), Imm32(Common::PPC_FPCLASS_QNAN));
-    continue2 = J();
-
-    // Max exponent + no mantissa: sign ? PPC_FPCLASS_NINF : PPC_FPCLASS_PINF;
-    SetJumpTarget(notNAN);
-    LEA(32, RSCRATCH,
-        MScaled(RSCRATCH, Common::PPC_FPCLASS_NINF - Common::PPC_FPCLASS_PINF,
-                Common::PPC_FPCLASS_PINF));
-    continue3 = J();
-
-    SetJumpTarget(zeroExponent);
-    if (single)
-      PTEST(xmm, MConst(psFloatNoSign));
-    else
-      PTEST(xmm, MConst(psDoubleNoSign));
-    FixupBranch zero = J_CC(CC_Z);
-
-    // No exponent + mantissa: sign ? PPC_FPCLASS_ND : PPC_FPCLASS_PD;
-    LEA(32, RSCRATCH,
-        MScaled(RSCRATCH, Common::PPC_FPCLASS_ND - Common::PPC_FPCLASS_PD, Common::PPC_FPCLASS_PD));
-    continue4 = J();
-
-    // Zero: sign ? PPC_FPCLASS_NZ : PPC_FPCLASS_PZ;
-    SetJumpTarget(zero);
-    SHL(32, R(RSCRATCH), Imm8(4));
-    ADD(32, R(RSCRATCH), Imm8(Common::PPC_FPCLASS_PZ));
-  }
+  if (single)
+    MOVSS(PPCSTATE(fprf_value), xmm);
   else
-  {
-    MOVQ_xmm(R(RSCRATCH), xmm);
-    if (single)
-      TEST(32, R(RSCRATCH), Imm32(Common::FLOAT_EXP));
-    else
-      TEST(64, R(RSCRATCH), MConst(psDoubleExp));
-    FixupBranch zeroExponent = J_CC(CC_Z);
-
-    if (single)
-    {
-      AND(32, R(RSCRATCH), Imm32(~Common::FLOAT_SIGN));
-      CMP(32, R(RSCRATCH), Imm32(Common::FLOAT_EXP));
-    }
-    else
-    {
-      AND(64, R(RSCRATCH), MConst(psDoubleNoSign));
-      CMP(64, R(RSCRATCH), MConst(psDoubleExp));
-    }
-    FixupBranch nan =
-        J_CC(CC_G);  // This works because if the sign bit is set, RSCRATCH is negative
-    FixupBranch infinity = J_CC(CC_E);
-
-    MOVQ_xmm(R(RSCRATCH), xmm);
-    SHR(input_size, R(RSCRATCH), Imm8(input_size - 1));
-    LEA(32, RSCRATCH,
-        MScaled(RSCRATCH, Common::PPC_FPCLASS_NN - Common::PPC_FPCLASS_PN, Common::PPC_FPCLASS_PN));
-    continue1 = J();
-
-    SetJumpTarget(nan);
-    MOV(32, R(RSCRATCH), Imm32(Common::PPC_FPCLASS_QNAN));
-    continue2 = J();
-
-    SetJumpTarget(infinity);
-    MOVQ_xmm(R(RSCRATCH), xmm);
-    SHR(input_size, R(RSCRATCH), Imm8(input_size - 1));
-    LEA(32, RSCRATCH,
-        MScaled(RSCRATCH, Common::PPC_FPCLASS_NINF - Common::PPC_FPCLASS_PINF,
-                Common::PPC_FPCLASS_PINF));
-    continue3 = J();
-
-    SetJumpTarget(zeroExponent);
-    if (single)
-      TEST(input_size, R(RSCRATCH), Imm32(~Common::FLOAT_SIGN));
-    else
-      TEST(input_size, R(RSCRATCH), MConst(psDoubleNoSign));
-    FixupBranch zero = J_CC(CC_Z);
-
-    SHR(input_size, R(RSCRATCH), Imm8(input_size - 1));
-    LEA(32, RSCRATCH,
-        MScaled(RSCRATCH, Common::PPC_FPCLASS_ND - Common::PPC_FPCLASS_PD, Common::PPC_FPCLASS_PD));
-    continue4 = J();
-
-    SetJumpTarget(zero);
-    SHR(input_size, R(RSCRATCH), Imm8(input_size - 1));
-    SHL(32, R(RSCRATCH), Imm8(4));
-    ADD(32, R(RSCRATCH), Imm8(Common::PPC_FPCLASS_PZ));
-  }
-
-  SetJumpTarget(continue1);
-  SetJumpTarget(continue2);
-  SetJumpTarget(continue3);
-  SetJumpTarget(continue4);
-  SHL(32, R(RSCRATCH), Imm8(FPRF_SHIFT));
-  OR(32, PPCSTATE(fpscr), R(RSCRATCH));
+    MOVSD(PPCSTATE(fprf_value), xmm);
+  MOV(8, PPCSTATE(fprf_pending),
+      Imm8(single ? PowerPC::PowerPCState::FPRF_SINGLE : PowerPC::PowerPCState::FPRF_DOUBLE));
 }
 
 void EmuCodeBlock::Clear()

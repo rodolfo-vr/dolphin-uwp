@@ -119,6 +119,17 @@ static_assert(std::is_standard_layout<PairedSingle>(), "PairedSingle must be sta
 // Unfortunately not all of those fit in 520 bytes, but we can fit most of ps and all of the rest.
 struct PowerPCState
 {
+  // Kinds of a pending FPRF. Games read FPRF almost never, but every arithmetic instruction sets it,
+  // so the JIT only notes the result and the classification waits until someone looks at the FPSCR.
+  enum : u8
+  {
+    FPRF_NONE = 0,
+    FPRF_SINGLE = 1,
+    FPRF_DOUBLE = 2,
+    // A compare instruction has set the lower four bits since then, only the class bit is missing
+    FPRF_KEEP_FPCC = 4,
+  };
+
   u32 pc = 0;  // program counter
   u32 npc = 0;
 
@@ -160,9 +171,10 @@ struct PowerPCState
   // lscbx
   u16 xer_stringctrl = 0;
 
-  // Reservation monitor for lwarx and its friend stwcxd. These two don't really need to be
-  // this early in the struct, but due to how the padding works out, they fit nicely here.
-  u32 reserve_address;
+  // Not yet calculated FPSCR[FPRF], see FlushFPRF: which kind of value is waiting in fprf_value.
+  u8 fprf_pending = FPRF_NONE;
+
+  // Reservation monitor for lwarx and its friend stwcxd.
   bool reserve;
 
   bool pagetable_update_pending = false;
@@ -176,6 +188,11 @@ struct PowerPCState
 #endif
 
   std::array<u32, 16> sr{};  // Segment registers.
+
+  // The last floating point result, as double or as single in the lower half. FPRF describes it.
+  u64 fprf_value = 0;
+
+  u32 reserve_address;
 
   // special purpose registers - controls quantizers, DMA, and lots of other misc extensions.
   // also for power management, but we don't care about that.
@@ -229,6 +246,14 @@ struct PowerPCState
     SetXER_SO(value);
   }
 
+  // Calculates FPSCR[FPRF] if an instruction has left that for later. Needed before anything reads
+  // FPRF or changes only a part of it.
+  void FlushFPRF()
+  {
+    if (fprf_pending != FPRF_NONE)
+      CalculatePendingFPRF();
+  }
+  void CalculatePendingFPRF();
   void UpdateFPRFDouble(double dvalue);
   void UpdateFPRFSingle(float fvalue);
 };

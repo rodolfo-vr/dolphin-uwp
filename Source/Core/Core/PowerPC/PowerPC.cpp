@@ -79,6 +79,11 @@ void PowerPCManager::DoState(PointerWrap& p)
   // *((u64 *)&TL(m_ppc_state)) = SystemTimers::GetFakeTimeBase(); //works since we are little
   // endian and TL comes first :)
 
+  if (p.IsReadMode())
+    m_ppc_state.fprf_pending = PowerPCState::FPRF_NONE;
+  else
+    m_ppc_state.FlushFPRF();
+
   const std::array<u32, 16> old_sr = m_ppc_state.sr;
 
   p.DoArray(m_ppc_state.gpr);
@@ -167,6 +172,7 @@ void PowerPCManager::ResetRegisters()
   m_ppc_state.spr[SPR_ECID_L] = 0x82bb08e8;
 
   m_ppc_state.fpscr.Hex = 0;
+  m_ppc_state.fprf_pending = PowerPCState::FPRF_NONE;
   m_ppc_state.pc = 0;
   m_ppc_state.npc = 0;
   m_ppc_state.Exceptions = 0;
@@ -688,12 +694,32 @@ void PowerPCManager::MSRUpdated()
 
 void PowerPCState::UpdateFPRFDouble(double dvalue)
 {
+  fprf_pending = FPRF_NONE;
   fpscr.FPRF = Common::ClassifyDouble(dvalue);
 }
 
 void PowerPCState::UpdateFPRFSingle(float fvalue)
 {
+  fprf_pending = FPRF_NONE;
   fpscr.FPRF = Common::ClassifyFloat(fvalue);
+}
+
+void PowerPCState::CalculatePendingFPRF()
+{
+  if (fprf_pending == FPRF_KEEP_FPCC)
+  {
+    // Only compare instructions since the last time, everything is in place
+    fprf_pending = FPRF_NONE;
+    return;
+  }
+  const u32 fprf = (fprf_pending & FPRF_SINGLE) != 0 ?
+                       Common::ClassifyFloat(std::bit_cast<float>(static_cast<u32>(fprf_value))) :
+                       Common::ClassifyDouble(std::bit_cast<double>(fprf_value));
+  if ((fprf_pending & FPRF_KEEP_FPCC) != 0)
+    fpscr.FPRF = (fprf & 0x10) | (fpscr.FPRF & 0xF);
+  else
+    fpscr.FPRF = fprf;
+  fprf_pending = FPRF_NONE;
 }
 
 void RoundingModeUpdated(PowerPCState& ppc_state)

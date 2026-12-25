@@ -1013,7 +1013,11 @@ void Jit64::FloatCompare(UGeckoInstruction inst, bool upper)
   RegCache::Realize(Ra, Rb);
 
   if (fprf)
+  {
     AND(32, PPCSTATE(fpscr), Imm32(~FPCC_MASK));
+    // A result that waits for its classification only counts for the class bit from now on
+    OR(8, PPCSTATE(fprf_pending), Imm8(PowerPC::PowerPCState::FPRF_KEEP_FPCC));
+  }
 
   if (upper)
   {

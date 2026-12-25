@@ -191,6 +191,30 @@ FixupBranch Jit64::JumpIfCRFieldBit(int field, int bit, bool jump_if_set)
 }
 
 // Could be done with one temp register, but with two temp registers it's faster
+static void FlushFPRFFromJit(PowerPC::PowerPCState* ppc_state)
+{
+  ppc_state->FlushFPRF();
+}
+
+// Anything that reads FPSCR[FPRF], or changes a part of it, needs this first.
+void Jit64::FlushFPRF()
+{
+  if (!m_fprf)
+    return;
+
+  CMP(8, PPCSTATE(fprf_pending), Imm8(PowerPC::PowerPCState::FPRF_NONE));
+  FixupBranch pending = J_CC(CC_NZ, Jump::Near);
+  SwitchToFarCode();
+  SetJumpTarget(pending);
+  const BitSet32 registers = CallerSavedRegistersInUse();
+  ABI_PushRegistersAndAdjustStack(registers, 0);
+  ABI_CallFunctionP(FlushFPRFFromJit, &m_ppc_state);
+  ABI_PopRegistersAndAdjustStack(registers, 0);
+  FixupBranch done = J(Jump::Near);
+  SwitchToNearCode();
+  SetJumpTarget(done);
+}
+
 void Jit64::UpdateFPExceptionSummary(X64Reg fpscr, X64Reg tmp1, X64Reg tmp2)
 {
   // Kill dependency on tmp1 (not required for correctness, since SHL will shift out upper bytes)
@@ -671,6 +695,7 @@ void Jit64::mcrfs(UGeckoInstruction inst)
 {
   INSTRUCTION_START
   JITDISABLE(bJITSystemRegistersOff);
+  FlushFPRF();
 
   u8 shift = 4 * (7 - inst.CRFS);
   u32 mask = 0xF << shift;
@@ -724,6 +749,7 @@ void Jit64::mffsx(UGeckoInstruction inst)
   INSTRUCTION_START
   JITDISABLE(bJITSystemRegistersOff);
   FALLBACK_IF(inst.Rc);
+  FlushFPRF();
 
   MOV(32, R(RSCRATCH), PPCSTATE(fpscr));
 
@@ -754,6 +780,7 @@ void Jit64::mtfsb0x(UGeckoInstruction inst)
   INSTRUCTION_START
   JITDISABLE(bJITSystemRegistersOff);
   FALLBACK_IF(inst.Rc);
+  FlushFPRF();
 
   const u32 mask = 0x80000000 >> inst.CRBD;
   const u32 inverted_mask = ~mask;
@@ -790,6 +817,7 @@ void Jit64::mtfsb1x(UGeckoInstruction inst)
   JITDISABLE(bJITSystemRegistersOff);
   FALLBACK_IF(inst.Rc);
   FALLBACK_IF(jo.fp_exceptions);
+  FlushFPRF();
 
   const u32 mask = 0x80000000 >> inst.CRBD;
 
@@ -828,6 +856,7 @@ void Jit64::mtfsfix(UGeckoInstruction inst)
   JITDISABLE(bJITSystemRegistersOff);
   FALLBACK_IF(inst.Rc);
   FALLBACK_IF(jo.fp_exceptions);
+  FlushFPRF();
 
   u8 imm = (inst.hex >> (31 - 19)) & 0xF;
   u32 mask = 0xF0000000 >> (4 * inst.CRFD);
@@ -859,6 +888,7 @@ void Jit64::mtfsfx(UGeckoInstruction inst)
   JITDISABLE(bJITSystemRegistersOff);
   FALLBACK_IF(inst.Rc);
   FALLBACK_IF(jo.fp_exceptions);
+  FlushFPRF();
 
   u32 mask = 0;
   for (int i = 0; i < 8; i++)
