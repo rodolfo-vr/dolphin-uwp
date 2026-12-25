@@ -579,7 +579,7 @@ private:
       const std::string directory = File::GetUserPath(D_LOGS_IDX);
       SetEnvironmentVariableA("VCPROFILE_PATH", directory.c_str());
       _putenv_s("VCPROFILE_PATH", directory.c_str());
-      PgoAutoSweepA(command.c_str() + 4);
+      PgoAutoSweep(command.c_str() + 4);
       NOTICE_LOG_FMT(COMMON, "PGO: sweep {} done", command.substr(4));
       return;
     }

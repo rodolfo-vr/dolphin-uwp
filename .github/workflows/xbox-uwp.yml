@@ -28,6 +28,7 @@ jobs:
           $m = 'Source/Core/DolphinUWP/Package.appxmanifest'
           (Get-Content $m -Raw) -replace 'Version="1\.2\.0\.2"', "Version=`"1.2.2.$env:GITHUB_RUN_NUMBER`"" | Set-Content $m -NoNewline
           $pgo = @()
+          Get-ChildItem 'C:/Program Files/Microsoft Visual Studio/2022/*/VC/Tools/MSVC/*/include/pgobootrun.h' | Get-Content | Write-Host
           if ($env:GITHUB_REF_NAME -like '*-pgo') { $pgo = @('-DDOLPHIN_PGO=instrument') }
           if (Test-Path pgo/DolphinUWP.pgd) { $pgo = @('-DDOLPHIN_PGO=use', "-DDOLPHIN_PGO_DATABASE=$env:GITHUB_WORKSPACE/pgo/DolphinUWP.pgd") }
           cmake --preset visualstudio-release-uwp-x64 -DENABLE_LTO=ON @pgo
