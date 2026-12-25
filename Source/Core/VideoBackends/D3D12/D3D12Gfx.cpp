@@ -11,7 +11,6 @@
 #include "Common/Logging/Log.h"
 
 #include "Core/Config/GraphicsSettings.h"
-#include "Core/Core.h"
 
 #include "VideoBackends/D3D12/Common.h"
 #include "VideoBackends/D3D12/D3D12BoundingBox.h"
@@ -102,13 +101,6 @@ std::unique_ptr<AbstractPipeline> Gfx::CreatePipeline(const AbstractPipelineConf
                                                       const void* cache_data,
                                                       size_t cache_data_length)
 {
-  // The GPU of the Xbox One S hangs now and then when a pipeline is made while it is drawing. Finish
-  // the work first, making the shaders takes much longer than that.
-  if (config.usage == AbstractPipelineUsage::GX && Core::IsGPUThread() && g_perf_query &&
-      !(Config::Get(Config::GFX_HACK_XBOX_UPLOAD_HEAP) & StreamBuffer::XBOX_NO_IDLE_FOR_PIPELINES))
-  {
-    ExecuteCommandList(true);
-  }
   return DXPipeline::Create(config, cache_data, cache_data_length);
 }
 
