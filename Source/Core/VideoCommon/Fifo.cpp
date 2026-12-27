@@ -28,6 +28,7 @@
 #include "VideoCommon/CPMemory.h"
 #include "VideoCommon/CommandProcessor.h"
 #include "VideoCommon/DataReader.h"
+#include "VideoCommon/PixelEngine.h"
 #include "VideoCommon/FramebufferManager.h"
 #include "VideoCommon/OpcodeDecoding.h"
 #include "VideoCommon/VertexLoaderManager.h"
@@ -53,6 +54,12 @@ void FifoManager::RefreshConfig()
   m_system.GetGPFifo().SetBurstBatch(
       static_cast<u32>(std::clamp(Config::Get(Config::MAIN_XBOX_BURST_BATCH), 1, 256)));
   m_fifo_batch = static_cast<u32>(std::clamp(Config::Get(Config::MAIN_XBOX_FIFO_BATCH), 1, 64));
+  // Only the batches are searched for the command
+  const int early_finish = Config::Get(Config::MAIN_XBOX_BURST_BATCH) > 1 ?
+                               std::clamp(Config::Get(Config::MAIN_XBOX_EARLY_FINISH), 0, 3) :
+                               0;
+  m_system.GetGPFifo().SetEarlyFinish(early_finish != 0);
+  m_system.GetPixelEngine().SetPicturesBehind(early_finish);
 }
 
 void FifoManager::DoState(PointerWrap& p)
@@ -421,6 +428,13 @@ void FifoManager::FlushGpu()
     return;
 
   m_gpu_mainloop.Wait();
+}
+
+void FifoManager::WaitWhileIdle()
+{
+  FlushBursts();
+  if (!m_system.GetPixelEngine().WaitForPictures())
+    FlushGpu();
 }
 
 void FifoManager::GpuMaySleep()

@@ -18,6 +18,7 @@
 #include "Core/PowerPC/PowerPC.h"
 #include "Core/System.h"
 #include "VideoCommon/CommandProcessor.h"
+#include "VideoCommon/PixelEngine.h"
 
 namespace GPFifo
 {
@@ -225,10 +226,41 @@ void GPFifoManager::StartBursts()
   m_burst_blocks_left = (end - start) / GATHER_PIPE_SIZE;
 }
 
+// GXSetDrawDone writes 61 45000002 and fills up the 32 byte block with zeros
+bool GPFifoManager::HasDrawDone(const u8* data, u32 size)
+{
+  const u8* const end = data + size;
+  for (const u8* p = data; end - p >= 5; ++p)
+  {
+    p = static_cast<const u8*>(std::memchr(p, 0x61, end - p - 4));
+    if (!p)
+      return false;
+    if (p[1] != 0x45 || p[2] != 0 || p[3] != 0 || p[4] != 2)
+      continue;
+    const u8* rest = p + 5;
+    while (rest < end && (reinterpret_cast<uintptr_t>(rest) & (GATHER_PIPE_SIZE - 1)) && *rest == 0)
+      ++rest;
+    if (rest == end || !(reinterpret_cast<uintptr_t>(rest) & (GATHER_PIPE_SIZE - 1)))
+      return true;
+  }
+  return false;
+}
+
 void GPFifoManager::PublishBursts()
 {
   if (m_burst_pending == 0)
     return;
+  if (m_early_finish && m_burst_linked)
+  {
+    const bool done = HasDrawDone(m_burst_ptr - m_burst_pending, m_burst_pending);
+    const u32 bytes = m_burst_pending;
+    m_burst_pending = 0;
+    m_system.GetProcessorInterface().m_fifo_cpu_write_pointer += bytes;
+    m_system.GetCommandProcessor().BurstsWritten(bytes);
+    if (done)
+      m_system.GetPixelEngine().SetFinishFromCPU();
+    return;
+  }
   const u32 bytes = m_burst_pending;
   m_burst_pending = 0;
   m_system.GetProcessorInterface().m_fifo_cpu_write_pointer += bytes;

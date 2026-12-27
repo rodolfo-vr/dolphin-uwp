@@ -69,6 +69,8 @@ public:
   void* PopFifoAuxBuffer(size_t size);
 
   void FlushGpu();
+  // The game has nothing to do: let the GPU thread catch up
+  void WaitWhileIdle();
   void RunGpu();
   // Hands over what is waiting. Called at the end of every time slice and before any wait.
   void FlushBursts();

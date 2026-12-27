@@ -41,6 +41,8 @@ public:
   // looks at the pointers calls PublishBursts first, whoever changes them or the way the FIFOs are
   // linked calls EndBursts. CPU thread only.
   void SetBurstBatch(u32 blocks) { m_burst_limit = blocks * GATHER_PIPE_SIZE; }
+  // Look for the command that ends a picture, see PixelEngineManager::SetFinishFromCPU
+  void SetEarlyFinish(bool enable) { m_early_finish = enable; }
   void PublishBursts();
   void EndBursts();
 
@@ -64,6 +66,7 @@ private:
   void StartBursts();
   void EnterDirectMode();
   void LeaveDirectMode();
+  static bool HasDrawDone(const u8* data, u32 size);
 
   size_t GetGatherPipeCount();
   void SetGatherPipeCount(size_t size);
@@ -76,6 +79,7 @@ private:
   u32 m_burst_pending = 0;      // bytes in memory the pointers do not cover yet
   u32 m_burst_limit = GATHER_PIPE_SIZE;
   bool m_burst_linked = false;
+  bool m_early_finish = false;
 
   // In the direct mode the pointers of the gather pipe point right into the FIFO in memory, so that
   // nothing has to be copied. Only for the FIFO the GPU is reading: up to a pipe full of bytes

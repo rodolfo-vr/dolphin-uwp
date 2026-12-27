@@ -3,10 +3,12 @@
 
 #pragma once
 
+#include <atomic>
 #include <mutex>
 
 #include "Common/BitField.h"
 #include "Common/CommonTypes.h"
+#include "Common/Event.h"
 
 class PointerWrap;
 
@@ -189,6 +191,12 @@ public:
   // gfx backend support
   void SetToken(const u16 token, const bool interrupt, int cycle_delay);
   void SetFinish(int cycle_delay);
+  // Early end of a picture, see MAIN_XBOX_EARLY_FINISH. CPU thread: the command for it is in the FIFO.
+  void SetFinishFromCPU();
+  void SetPicturesBehind(int count) { m_pictures_allowed = count; }
+  // Waits until the GPU thread is at most that many pictures behind. False: early ends are off or none
+  // has been seen, the caller has to wait for the whole FIFO.
+  bool WaitForPictures();
   AlphaReadMode GetAlphaReadMode() const { return m_alpha_read.read_mode; }
 
 private:
@@ -216,6 +224,11 @@ private:
 
   bool m_signal_token_interrupt = false;
   bool m_signal_finish_interrupt = false;
+
+  int m_pictures_allowed = 0;
+  std::atomic<int> m_pictures_behind = 0;
+  std::atomic<bool> m_pictures_seen = false;
+  Common::Event m_picture_done;
 
   CoreTiming::EventType* m_event_type_set_token_finish = nullptr;
 

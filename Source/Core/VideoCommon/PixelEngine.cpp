@@ -3,6 +3,7 @@
 
 #include "VideoCommon/PixelEngine.h"
 
+#include <chrono>
 #include <mutex>
 
 #include "Common/BitField.h"
@@ -52,6 +53,9 @@ void PixelEngineManager::DoState(PointerWrap& p)
 
   p.Do(m_signal_token_interrupt);
   p.Do(m_signal_finish_interrupt);
+
+  if (p.IsReadMode())
+    m_pictures_behind = 0;
 }
 
 void PixelEngineManager::Init()
@@ -71,6 +75,8 @@ void PixelEngineManager::Init()
 
   m_signal_token_interrupt = false;
   m_signal_finish_interrupt = false;
+  m_pictures_behind = 0;
+  m_pictures_seen = false;
 
   m_event_type_set_token_finish =
       m_system.GetCoreTiming().RegisterEvent("SetTokenFinish", SetTokenFinish_OnMainThread_Static);
@@ -253,11 +259,53 @@ void PixelEngineManager::SetFinish(int cycles_into_future)
 {
   DEBUG_LOG_FMT(PIXELENGINE, "VIDEO Set Finish");
 
+  if (m_pictures_behind.load() > 0)
+  {
+    // The game knows already
+    m_pictures_behind.fetch_sub(1);
+    m_picture_done.Set();
+    return;
+  }
+
   std::lock_guard lk(m_token_finish_mutex);
 
   m_finish_interrupt_pending |= true;
 
   RaiseEvent(cycles_into_future);
+}
+
+void PixelEngineManager::SetFinishFromCPU()
+{
+  if (m_pictures_allowed == 0 || !m_system.IsDualCoreMode())
+    return;
+  m_pictures_seen.store(true);
+  m_pictures_behind.fetch_add(1);
+  WaitForPictures();
+
+  std::lock_guard lk(m_token_finish_mutex);
+  m_finish_interrupt_pending = true;
+  if (m_event_raised)
+    return;
+  m_event_raised = true;
+  m_system.GetCoreTiming().ScheduleEvent(500, m_event_type_set_token_finish, 0,
+                                         CoreTiming::FromThread::CPU);
+}
+
+bool PixelEngineManager::WaitForPictures()
+{
+  if (m_pictures_allowed == 0 || !m_pictures_seen.load())
+    return false;
+  for (int i = 0; m_pictures_behind.load() > m_pictures_allowed; ++i)
+  {
+    // Paused, or something in the data only looked like the command
+    if (i == 20)
+    {
+      m_pictures_behind.store(0);
+      break;
+    }
+    m_picture_done.WaitFor(std::chrono::milliseconds(10));
+  }
+  return true;
 }
 
 }  // namespace PixelEngine
