@@ -314,6 +314,21 @@ void DXTexture::Load(u32 level, u32 width, u32 height, u32 row_length, const u8*
   // Both paths need us in COPY_DEST state, and avoids switching back and forth for mips.
   TransitionToState(D3D12_RESOURCE_STATE_COPY_DEST);
 
+  // A temporary buffer is mapped for the GPU and unmapped again right after the copy, and the next
+  // texture gets its addresses. Slices through the streaming buffer need no new memory.
+  if (upload_size >= STAGING_BUFFER_UPLOAD_THRESHOLD &&
+      upload_stride <= STAGING_BUFFER_UPLOAD_THRESHOLD &&
+      Config::Get(Config::GFX_HACK_XBOX_UPLOAD_SLICES))
+  {
+    if (LoadInSlices(level, layer, width, num_rows, block_size, source_stride, upload_stride,
+                     buffer, buffer_size, STAGING_BUFFER_UPLOAD_THRESHOLD))
+    {
+      if (level == (m_config.levels - 1))
+        TransitionToState(D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    }
+    return;
+  }
+
   ComPtr<ID3D12Resource> staging_buffer;
   ID3D12Resource* upload_buffer_resource;
   void* upload_buffer_ptr;
@@ -410,6 +425,57 @@ void DXTexture::Load(u32 level, u32 width, u32 height, u32 row_length, const u8*
   // likely finished with writes to this texture for now.
   if (level == (m_config.levels - 1))
     TransitionToState(D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+}
+
+bool DXTexture::LoadInSlices(u32 level, u32 layer, u32 width, u32 num_rows, u32 block_size,
+                             u32 source_stride, u32 upload_stride, const u8* buffer,
+                             size_t buffer_size, u32 slice_size)
+{
+  StreamBuffer& stream = g_dx_context->GetTextureUploadBuffer();
+  const u32 rows_per_slice = slice_size / upload_stride;
+  const u32 aligned_width = Common::AlignUp(width, block_size);
+  for (u32 row = 0; row < num_rows; row += rows_per_slice)
+  {
+    const u32 rows = std::min(rows_per_slice, num_rows - row);
+    const u32 size = rows * upload_stride;
+    if (!stream.ReserveMemory(size, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT))
+    {
+      WARN_LOG_FMT(VIDEO, "Executing command list while waiting for space for a texture slice");
+      Gfx::GetInstance()->ExecuteCommandList(false);
+      if (!stream.ReserveMemory(size, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT))
+      {
+        PanicAlertFmt("Failed to allocate texture upload buffer");
+        return false;
+      }
+    }
+
+    u8* const dst = static_cast<u8*>(stream.GetCurrentHostPointer());
+    const u32 offset = stream.GetCurrentOffset();
+    for (u32 i = 0; i < rows; ++i)
+    {
+      const size_t start = static_cast<size_t>(row + i) * source_stride;
+      if (start >= buffer_size)
+        break;
+      std::memcpy(dst + static_cast<size_t>(i) * upload_stride, buffer + start,
+                  std::min<size_t>(source_stride, buffer_size - start));
+    }
+    stream.CommitMemory(size);
+
+    const u32 slice_height = rows * block_size;
+    const D3D12_TEXTURE_COPY_LOCATION dst_loc = {
+        m_resource.Get(),
+        D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
+        {static_cast<UINT>(CalcSubresource(level, layer))}};
+    const D3D12_TEXTURE_COPY_LOCATION src_loc = {
+        stream.GetBuffer(),
+        D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
+        {{offset, D3DCommon::GetDXGIFormatForAbstractFormat(m_config.format, false), aligned_width,
+          slice_height, 1, upload_stride}}};
+    const D3D12_BOX src_box{0, 0, 0, aligned_width, slice_height, 1};
+    g_dx_context->GetCommandList()->CopyTextureRegion(&dst_loc, 0, row * block_size, 0, &src_loc,
+                                                      &src_box);
+  }
+  return true;
 }
 
 void DXTexture::CopyRectangleFromTexture(const AbstractTexture* src,

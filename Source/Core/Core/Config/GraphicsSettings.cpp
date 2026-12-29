@@ -215,6 +215,8 @@ const Info<bool> GFX_HACK_VI_SKIP{{System::GFX, "Hacks", "VISkip"}, false};
 const Info<int> GFX_HACK_XBOX_UPLOAD_HEAP{{System::GFX, "Hacks", "XboxUploadHeap"}, 0};
 // D3D12: clear every new render target. Its compression data may be left over from other memory.
 const Info<bool> GFX_HACK_XBOX_INIT_TARGETS{{System::GFX, "Hacks", "XboxInitTargets"}, true};
+// D3D12: textures of 4 MiB and more go through the streaming buffer in slices, no temporary buffer
+const Info<bool> GFX_HACK_XBOX_UPLOAD_SLICES{{System::GFX, "Hacks", "XboxUploadSlices"}, true};
 // With the command trace: number of a draw whose complete input is written to Logs/drawstate.bin
 const Info<int> GFX_HACK_XBOX_TRACE_DRAW{{System::GFX, "Hacks", "XboxTraceDraw"}, 0};
 // Store fence before command lists are submitted

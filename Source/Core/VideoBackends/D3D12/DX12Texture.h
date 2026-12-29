@@ -52,6 +52,9 @@ private:
 
   bool CreateSRVDescriptor();
   void ClearNewTarget();
+  bool LoadInSlices(u32 level, u32 layer, u32 width, u32 num_rows, u32 block_size,
+                    u32 source_stride, u32 upload_stride, const u8* buffer, size_t buffer_size,
+                    u32 slice_size);
   bool CreateUAVDescriptor();
 
   ComPtr<ID3D12Resource> m_resource;
