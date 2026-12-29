@@ -51,6 +51,7 @@ private:
             std::string_view name);
 
   bool CreateSRVDescriptor();
+  void ClearNewTarget();
   bool CreateUAVDescriptor();
 
   ComPtr<ID3D12Resource> m_resource;

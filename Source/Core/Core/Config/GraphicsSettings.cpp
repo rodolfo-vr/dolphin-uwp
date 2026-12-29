@@ -213,6 +213,8 @@ const Info<bool> GFX_HACK_VI_SKIP{{System::GFX, "Hacks", "VISkip"}, false};
 // GPU stall, 256 trace GPU commands, 512 triangle lists instead of strips with primitive restart,
 // 1024 dual-source shader output only where it is required
 const Info<int> GFX_HACK_XBOX_UPLOAD_HEAP{{System::GFX, "Hacks", "XboxUploadHeap"}, 0};
+// D3D12: clear every new render target. Its compression data may be left over from other memory.
+const Info<bool> GFX_HACK_XBOX_INIT_TARGETS{{System::GFX, "Hacks", "XboxInitTargets"}, true};
 // With the command trace: number of a draw whose complete input is written to Logs/drawstate.bin
 const Info<int> GFX_HACK_XBOX_TRACE_DRAW{{System::GFX, "Hacks", "XboxTraceDraw"}, 0};
 // Store fence before command lists are submitted

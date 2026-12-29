@@ -8,6 +8,8 @@
 #include "Common/StringUtil.h"
 #include "Common/XboxPerf.h"
 
+#include "Core/Config/GraphicsSettings.h"
+
 #include "VideoBackends/D3D12/Common.h"
 #include "VideoBackends/D3D12/D3D12Gfx.h"
 #include "VideoBackends/D3D12/D3D12StreamBuffer.h"
@@ -125,8 +127,65 @@ std::unique_ptr<DXTexture> DXTexture::Create(const TextureConfig& config, std::s
       std::unique_ptr<DXTexture>(new DXTexture(config, resource.Get(), resource_state, name));
   if (!tex->CreateSRVDescriptor() || (config.IsComputeImage() && !tex->CreateUAVDescriptor()))
     return nullptr;
+  if (config.IsRenderTarget() && Config::Get(Config::GFX_HACK_XBOX_INIT_TARGETS))
+    tex->ClearNewTarget();
 
   return tex;
+}
+
+// D3D12 wants the first operation on a render target to be a clear, a discard or a copy of all of
+// it. Drawing into a part of a new one, or reading it, uses compression data nobody has written.
+void DXTexture::ClearNewTarget()
+{
+  const bool depth = IsDepthFormat(m_config.format);
+  DescriptorHeapManager& heap =
+      depth ? g_dx_context->GetDSVHeapManager() : g_dx_context->GetRTVHeapManager();
+  for (u32 level = 0; level < m_config.levels; ++level)
+  {
+    DescriptorHandle view;
+    if (!heap.Allocate(&view))
+      return;
+    if (depth)
+    {
+      D3D12_DEPTH_STENCIL_VIEW_DESC desc = {
+          D3DCommon::GetDSVFormatForAbstractFormat(m_config.format),
+          m_config.IsMultisampled() ? D3D12_DSV_DIMENSION_TEXTURE2DMSARRAY :
+                                      D3D12_DSV_DIMENSION_TEXTURE2DARRAY,
+          D3D12_DSV_FLAG_NONE};
+      if (m_config.IsMultisampled())
+      {
+        desc.Texture2DMSArray.ArraySize = m_config.layers;
+      }
+      else
+      {
+        desc.Texture2DArray.MipSlice = level;
+        desc.Texture2DArray.ArraySize = m_config.layers;
+      }
+      g_dx_context->GetDevice()->CreateDepthStencilView(m_resource.Get(), &desc, view.cpu_handle);
+      g_dx_context->GetCommandList()->ClearDepthStencilView(view.cpu_handle, D3D12_CLEAR_FLAG_DEPTH,
+                                                            0.0f, 0, 0, nullptr);
+    }
+    else
+    {
+      D3D12_RENDER_TARGET_VIEW_DESC desc = {
+          D3DCommon::GetRTVFormatForAbstractFormat(m_config.format, false),
+          m_config.IsMultisampled() ? D3D12_RTV_DIMENSION_TEXTURE2DMSARRAY :
+                                      D3D12_RTV_DIMENSION_TEXTURE2DARRAY};
+      if (m_config.IsMultisampled())
+      {
+        desc.Texture2DMSArray.ArraySize = m_config.layers;
+      }
+      else
+      {
+        desc.Texture2DArray.MipSlice = level;
+        desc.Texture2DArray.ArraySize = m_config.layers;
+      }
+      constexpr float black[4] = {};
+      g_dx_context->GetDevice()->CreateRenderTargetView(m_resource.Get(), &desc, view.cpu_handle);
+      g_dx_context->GetCommandList()->ClearRenderTargetView(view.cpu_handle, black, 0, nullptr);
+    }
+    g_dx_context->DeferDescriptorDestruction(heap, view.index);
+  }
 }
 
 std::unique_ptr<DXTexture> DXTexture::CreateAdopted(ID3D12Resource* resource)
