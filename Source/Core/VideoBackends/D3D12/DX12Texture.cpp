@@ -93,6 +93,13 @@ std::unique_ptr<DXTexture> DXTexture::Create(const TextureConfig& config, std::s
   }
   if (config.IsComputeImage())
     resource_flags |= D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+  // Color targets that several queues may use have no compression data. Both recorded hangs stood at
+  // the change of the EFB from target to texture, where that data is resolved.
+  if (config.IsRenderTarget() && !IsDepthFormat(config.format) && !config.IsMultisampled() &&
+      (Config::Get(Config::GFX_HACK_XBOX_PLAIN_TARGETS) & 1))
+  {
+    resource_flags |= D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS;
+  }
 
   const D3D12_RESOURCE_DESC resource_desc = {
       D3D12_RESOURCE_DIMENSION_TEXTURE2D,

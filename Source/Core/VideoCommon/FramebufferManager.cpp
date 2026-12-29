@@ -1160,7 +1160,15 @@ void FramebufferManager::DoLoadState(PointerWrap& p)
 
   // Draw the deserialized textures over the EFB.
   g_gfx->BeginUtilityDrawing();
-  g_gfx->SetAndDiscardFramebuffer(m_efb_framebuffer.get());
+  if (Config::Get(Config::GFX_HACK_XBOX_PLAIN_TARGETS) & 2)
+  {
+    g_gfx->SetAndClearFramebuffer(m_efb_framebuffer.get(), {{0.0f, 0.0f, 0.0f, 0.0f}},
+                                  g_backend_info.bSupportsReversedDepthRange ? 1.0f : 0.0f);
+  }
+  else
+  {
+    g_gfx->SetAndDiscardFramebuffer(m_efb_framebuffer.get());
+  }
   g_gfx->SetViewportAndScissor(m_efb_framebuffer->GetRect());
   g_gfx->SetPipeline(m_efb_restore_pipeline.get());
   g_gfx->SetTexture(0, color_tex->texture.get());

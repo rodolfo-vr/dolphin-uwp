@@ -219,6 +219,8 @@ const Info<bool> GFX_HACK_XBOX_INIT_TARGETS{{System::GFX, "Hacks", "XboxInitTarg
 const Info<bool> GFX_HACK_XBOX_UPLOAD_SLICES{{System::GFX, "Hacks", "XboxUploadSlices"}, true};
 // D3D12: MiB of dropped textures and buffers that are kept for a while, 0: released at once
 const Info<int> GFX_HACK_XBOX_KEEP_RESOURCES{{System::GFX, "Hacks", "XboxKeepResources"}, 0};
+// Bits: 1 color targets without compression data, 2 clear the EFB before a state is drawn into it
+const Info<int> GFX_HACK_XBOX_PLAIN_TARGETS{{System::GFX, "Hacks", "XboxPlainTargets"}, 0};
 // With the command trace: number of a draw whose complete input is written to Logs/drawstate.bin
 const Info<int> GFX_HACK_XBOX_TRACE_DRAW{{System::GFX, "Hacks", "XboxTraceDraw"}, 0};
 // Store fence before command lists are submitted
