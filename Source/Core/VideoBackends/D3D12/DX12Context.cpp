@@ -68,6 +68,8 @@ DXContext::DXContext() = default;
 
 DXContext::~DXContext()
 {
+  for (const KeptResource& kept : m_kept_resources)
+    kept.resource->Release();
   if (m_fence_event)
     CloseHandle(m_fence_event);
 }
@@ -679,8 +681,31 @@ void DXContext::DestroyPendingResources(CommandListResources& cmdlist)
     dd.first.Free(dd.second);
   cmdlist.pending_descriptors.clear();
 
+  // Loading a state drops most textures at once, and the new ones get their addresses. Kept for a
+  // while and released one by one, the addresses of the console's GPU change slowly.
+  const u64 keep = static_cast<u64>(Config::Get(Config::GFX_HACK_XBOX_KEEP_RESOURCES)) << 20;
   for (ID3D12Resource* res : cmdlist.pending_resources)
-    res->Release();
+  {
+    if (keep == 0)
+    {
+      res->Release();
+      continue;
+    }
+    const D3D12_RESOURCE_DESC desc = res->GetDesc();
+    const u64 size = m_device->GetResourceAllocationInfo(0, 1, &desc).SizeInBytes;
+    m_kept_resources.push_back({res, size, m_current_fence_value + KEEP_COMMAND_LISTS});
+    m_kept_size += size;
+  }
+  u32 released = 0;
+  while (!m_kept_resources.empty() &&
+         (m_kept_size > keep ||
+          (released == 0 && m_kept_resources.front().release_fence <= m_current_fence_value)))
+  {
+    m_kept_size -= m_kept_resources.front().size;
+    m_kept_resources.front().resource->Release();
+    m_kept_resources.pop_front();
+    ++released;
+  }
   cmdlist.pending_resources.clear();
 }
 

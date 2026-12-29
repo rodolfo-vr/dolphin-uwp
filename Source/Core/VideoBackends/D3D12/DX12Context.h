@@ -4,6 +4,7 @@
 #pragma once
 
 #include <array>
+#include <deque>
 #include <dxgi1_4.h>
 #include <memory>
 
@@ -188,6 +189,16 @@ private:
   HANDLE m_fence_event = {};
   u32 m_current_fence_value = 0;
   u64 m_completed_fence_value = 0;
+
+  struct KeptResource
+  {
+    ID3D12Resource* resource;
+    u64 size;
+    u64 release_fence;
+  };
+  static constexpr u64 KEEP_COMMAND_LISTS = 1200;
+  std::deque<KeptResource> m_kept_resources;
+  u64 m_kept_size = 0;
 
   std::array<CommandListResources, NUM_COMMAND_LISTS> m_command_lists;
   u32 m_current_command_list = NUM_COMMAND_LISTS - 1;
