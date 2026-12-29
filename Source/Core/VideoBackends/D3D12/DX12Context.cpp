@@ -725,6 +725,9 @@ void DXContext::WaitForFence(u64 fence)
     ASSERT_MSG(VIDEO, SUCCEEDED(hr), "Failed to set fence event on completion: {}", DX12HRWrap(hr));
     WaitForSingleObject(m_fence_event, INFINITE);
     m_completed_fence_value = m_fence->GetCompletedValue();
+    // Readbacks wait here too, not only the end of a command list
+    if (m_device->GetDeviceRemovedReason() != S_OK)
+      m_breadcrumbs.Report(m_device.Get());
   }
 
   // Release resources for as many command lists which have completed.
