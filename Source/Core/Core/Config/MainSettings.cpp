@@ -228,6 +228,9 @@ const Info<int> MAIN_XBOX_FIFO_BATCH{{System::Main, "Core", "XboxFifoBatch"}, 1}
 // The CPU thread tells the GPU thread only about every so many 32 byte blocks of graphics commands,
 // instead of about every single one. At the latest at the end of its time slice.
 const Info<int> MAIN_XBOX_BURST_BATCH{{System::Main, "Core", "XboxBurstBatch"}, 1};
+// Graphics commands with an address that is not known while compiling: compiled code instead of a
+// call through the MMU for every write
+const Info<bool> MAIN_XBOX_INLINE_PIPE{{System::Main, "Core", "XboxInlinePipe"}, true};
 // The CPU thread reports the end of a picture to the game as soon as the command for it is in the FIFO,
 // and an idle game does not wait for the GPU thread any more. So the next picture is prepared while the
 // last one is still being drawn. The number is how many pictures the GPU thread may be behind. Only for

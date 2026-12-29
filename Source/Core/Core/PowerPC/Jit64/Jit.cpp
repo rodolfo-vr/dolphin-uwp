@@ -276,6 +276,7 @@ void Jit64::Init()
   EnableBlockLink();
 
   jo.optimizeGatherPipe = true;
+  jo.inlineGatherPipe = Config::Get(Config::MAIN_XBOX_INLINE_PIPE);
   jo.accurateSinglePrecision = true;
   js.fastmemLoadStore = nullptr;
   js.compilerPC = 0;

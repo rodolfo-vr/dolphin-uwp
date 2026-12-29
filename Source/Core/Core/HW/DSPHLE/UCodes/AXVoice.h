@@ -17,6 +17,7 @@
 #include <memory>
 
 #include "Common/CommonTypes.h"
+#include "Common/Intrinsics.h"
 #include "Core/DSP/DSPAccelerator.h"
 #include "Core/DolphinAnalytics.h"
 #include "Core/HW/DSP.h"
@@ -371,7 +372,38 @@ void MixAdd(int* out, const s16* input, u32 count, VolumeData* vd, s16* dpop, bo
   if (!ramp)
     volume_delta = 0;
 
-  for (u32 i = 0; i < count; ++i)
+  u32 i = 0;
+#ifdef _M_X86_64
+  // Eight samples at once, same result
+  if (count >= 8)
+  {
+    const __m128i step = _mm_set1_epi16(static_cast<s16>(volume_delta * 8));
+    __m128i volumes =
+        _mm_add_epi16(_mm_set1_epi16(static_cast<s16>(volume)),
+                      _mm_mullo_epi16(_mm_set1_epi16(static_cast<s16>(volume_delta)),
+                                      _mm_setr_epi16(0, 1, 2, 3, 4, 5, 6, 7)));
+    __m128i mixed = _mm_setzero_si128();
+    for (; i + 8 <= count; i += 8)
+    {
+      const __m128i in = _mm_loadu_si128(reinterpret_cast<const __m128i*>(input + i));
+      const __m128i low = _mm_mullo_epi16(in, volumes);
+      // Signed sample times unsigned volume
+      const __m128i high = _mm_sub_epi16(_mm_mulhi_epu16(in, volumes),
+                                         _mm_and_si128(_mm_srai_epi16(in, 15), volumes));
+      mixed = _mm_packs_epi32(_mm_srai_epi32(_mm_unpacklo_epi16(low, high), 15),
+                              _mm_srai_epi32(_mm_unpackhi_epi16(low, high), 15));
+      const __m128i sign = _mm_srai_epi16(mixed, 15);
+      __m128i* const dst = reinterpret_cast<__m128i*>(out + i);
+      _mm_storeu_si128(dst, _mm_add_epi32(_mm_loadu_si128(dst), _mm_unpacklo_epi16(mixed, sign)));
+      _mm_storeu_si128(dst + 1,
+                       _mm_add_epi32(_mm_loadu_si128(dst + 1), _mm_unpackhi_epi16(mixed, sign)));
+      volumes = _mm_add_epi16(volumes, step);
+    }
+    volume += static_cast<u16>(volume_delta * i);
+    *dpop = static_cast<s16>(_mm_extract_epi16(mixed, 7));
+  }
+#endif
+  for (; i < count; ++i)
   {
     s64 sample = input[i];
     sample *= volume;

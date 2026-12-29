@@ -84,6 +84,7 @@ protected:
   {
     bool enableBlocklink;
     bool optimizeGatherPipe;
+    bool inlineGatherPipe = false;
     bool accurateSinglePrecision;
     bool fastmem;
     bool fastmem_arena;

@@ -10,6 +10,7 @@
 #include "Common/FloatUtils.h"
 #include "Common/Intrinsics.h"
 #include "Common/Swap.h"
+#include "Core/HW/GPFifo.h"
 #include "Core/HW/MMIO.h"
 #include "Core/HW/Memmap.h"
 #include "Core/PowerPC/Gekko.h"
@@ -562,6 +563,55 @@ void EmuCodeBlock::SafeWriteRegToReg(OpArg reg_value, X64Reg reg_addr, int acces
     SetJumpTarget(slow);
   }
 
+  const size_t rsp_alignment = (flags & SAFE_LOADSTORE_NO_PROLOG) ? 8 : 0;
+
+  // Graphics commands whose target address is not known while compiling. Most games write the bulk
+  // of their vertices with a register that was set in another block, and every such write went
+  // through the whole MMU.
+  constexpr u32 GATHER_PIPE_ADDRESS = 0xCC008000;
+  FixupBranch pipe_done;
+  FixupBranch pipe_done_after_check;
+  // The shared routines are made before the game has set up its BATs
+  const bool pipe_possible =
+      m_jit.jo.optimizeGatherPipe && m_jit.jo.inlineGatherPipe && dr_set && cpu_info.bMOVBE &&
+      ((flags & SAFE_LOADSTORE_NO_UPDATE_PC) ||
+       m_jit.m_mmu.IsOptimizableGatherPipeWrite(GATHER_PIPE_ADDRESS)) &&
+      !reg_value.IsSimpleReg(reg_addr) && !(reg_value.IsImm() && accessSize == 64);
+  if (pipe_possible)
+  {
+    CMP(32, R(reg_addr), Imm32(GATHER_PIPE_ADDRESS));
+    FixupBranch not_pipe = J_CC(CC_NE, Jump::Near);
+
+    // The address is a constant in here, so its register is free until the end
+    MOV(64, R(reg_addr), PPCSTATE(gather_pipe_ptr));
+    if (reg_value.IsImm())
+      MOV(accessSize, MatR(reg_addr), swap ? SwapImmediate(accessSize, reg_value) : reg_value);
+    else if (swap && accessSize > 8)
+      MOVBE(accessSize, MatR(reg_addr), reg_value.GetSimpleReg());
+    else
+      MOV(accessSize, MatR(reg_addr), reg_value);
+    ADD(64, R(reg_addr), Imm8(accessSize >> 3));
+    MOV(64, PPCSTATE(gather_pipe_ptr), R(reg_addr));
+    SUB(64, R(reg_addr), PPCSTATE(gather_pipe_base_ptr));
+    CMP(32, R(reg_addr), Imm8(GPFifo::GATHER_PIPE_SIZE));
+    // Does not touch the flags
+    MOV(32, R(reg_addr), Imm32(GATHER_PIPE_ADDRESS));
+    pipe_done = J_CC(CC_B, Jump::Near);
+
+    const bool pc_known = !(flags & SAFE_LOADSTORE_NO_UPDATE_PC);
+    if (pc_known)
+      FlushPCBeforeSlowAccess();
+    ABI_PushRegistersAndAdjustStack(registersInUse, rsp_alignment);
+    // The block has its check for interrupts already if this instruction was seen before
+    const bool seen = pc_known && js.fifoWriteAddresses.contains(js.compilerPC);
+    ABI_CallFunctionP(seen ? GPFifo::FastCheckGatherPipe : GPFifo::CheckGatherPipe,
+                      &m_jit.m_system.GetGPFifo());
+    ABI_PopRegistersAndAdjustStack(registersInUse, rsp_alignment);
+    pipe_done_after_check = J(Jump::Near);
+
+    SetJumpTarget(not_pipe);
+  }
+
   // In the case of Jit64AsmCommon routines, the state we want to store here isn't known
   // when compiling the routine, so the caller has to store it themselves.
   if (!(flags & SAFE_LOADSTORE_NO_UPDATE_PC))
@@ -569,7 +619,6 @@ void EmuCodeBlock::SafeWriteRegToReg(OpArg reg_value, X64Reg reg_addr, int acces
     FlushPCBeforeSlowAccess();
   }
 
-  size_t rsp_alignment = (flags & SAFE_LOADSTORE_NO_PROLOG) ? 8 : 0;
   ABI_PushRegistersAndAdjustStack(registersInUse, rsp_alignment);
 
   // If the input is an immediate, we need to put it in a register.
@@ -605,6 +654,12 @@ void EmuCodeBlock::SafeWriteRegToReg(OpArg reg_value, X64Reg reg_addr, int acces
   ABI_PopRegistersAndAdjustStack(registersInUse, rsp_alignment);
 
   MemoryExceptionCheck();
+
+  if (pipe_possible)
+  {
+    SetJumpTarget(pipe_done);
+    SetJumpTarget(pipe_done_after_check);
+  }
 
   if (fast_check_address)
   {
