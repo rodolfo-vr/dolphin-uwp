@@ -91,6 +91,8 @@ protected:
   static constexpr int INDEX_FROM_MEMORY = 1024;
   static constexpr int INDEX_BARRIERS = 2048;
   u32 m_index_buffer_size = INDEX_STREAM_BUFFER_SIZE;
+  u32 m_index_alignment = sizeof(u16);
+  bool m_misalign_indices = false;
   // At the first difference: what makes the written indices visible to the GPU again?
   void ExamineIndexBuffer(u32 offset, u32 size);
   u32 CountWrongIndices(u32 offset, u32 size);

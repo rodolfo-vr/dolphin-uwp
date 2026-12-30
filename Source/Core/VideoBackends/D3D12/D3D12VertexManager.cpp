@@ -4,6 +4,7 @@
 #include "VideoBackends/D3D12/D3D12VertexManager.h"
 
 #include <algorithm>
+#include <bit>
 #include <chrono>
 #include <cstring>
 #include <string>
@@ -71,6 +72,14 @@ bool VertexManager::Initialize()
   }
 
   m_draw_mode = Config::Get(Config::GFX_HACK_XBOX_DRAW_MODE);
+  const u32 alignment = static_cast<u32>(Config::Get(Config::GFX_HACK_XBOX_INDEX_ALIGN));
+  if (std::has_single_bit(alignment) && alignment >= sizeof(u16) && alignment <= 4096)
+    m_index_alignment = alignment;
+  if (alignment == 1)
+  {
+    m_misalign_indices = true;
+    m_index_alignment = sizeof(u32);
+  }
   if ((m_draw_mode & (INDEX_CHECK | INDEX_COPY)) != 0 && !CreateIndexCopyResources())
   {
     WARN_LOG_FMT(VIDEO, "No resources for the index check and copy");
@@ -464,10 +473,10 @@ void VertexManager::ResetBuffer(u32 vertex_stride)
   const bool with_vertices = (m_draw_mode & INDEX_WITH_VERTICES) != 0;
   const bool from_memory = with_vertices || (m_draw_mode & INDEX_FROM_MEMORY) != 0;
   const u32 vertex_space =
-      MAXVBUFFERSIZE + (with_vertices ? MAXIBUFFERSIZE * sizeof(u16) + sizeof(u32) : 0);
+      MAXVBUFFERSIZE + (with_vertices ? MAXIBUFFERSIZE * sizeof(u16) + 4096 : 0);
   bool has_vbuffer_allocation = m_vertex_stream_buffer.ReserveMemory(vertex_space, vertex_stride);
   bool has_ibuffer_allocation =
-      m_index_stream_buffer.ReserveMemory(MAXIBUFFERSIZE * sizeof(u16), sizeof(u16));
+      m_index_stream_buffer.ReserveMemory(MAXIBUFFERSIZE * sizeof(u16), m_index_alignment);
   if (!has_vbuffer_allocation || !has_ibuffer_allocation)
   {
     // Flush any pending commands first, so that we can wait on the fences
@@ -479,12 +488,15 @@ void VertexManager::ResetBuffer(u32 vertex_stride)
       has_vbuffer_allocation = m_vertex_stream_buffer.ReserveMemory(vertex_space, vertex_stride);
     if (!has_ibuffer_allocation)
       has_ibuffer_allocation =
-          m_index_stream_buffer.ReserveMemory(MAXIBUFFERSIZE * sizeof(u16), sizeof(u16));
+          m_index_stream_buffer.ReserveMemory(MAXIBUFFERSIZE * sizeof(u16), m_index_alignment);
 
     // If we still failed, that means the allocation was too large and will never succeed, so panic
     if (!has_vbuffer_allocation || !has_ibuffer_allocation)
       PanicAlertFmt("Failed to allocate space in streaming buffers for pending draw");
   }
+
+  if (m_misalign_indices)
+    m_index_stream_buffer.CommitMemory(sizeof(u16));
 
   // Update pointers
   m_base_buffer_pointer = m_vertex_stream_buffer.GetHostPointer();
@@ -528,7 +540,8 @@ void VertexManager::CommitBuffer(u32 num_vertices, u32 vertex_stride, u32 num_in
   if ((m_draw_mode & INDEX_WITH_VERTICES) != 0)
   {
     const u32 index_offset =
-        Common::AlignUp(m_vertex_stream_buffer.GetCurrentOffset() + vertex_data_size, 4u);
+        Common::AlignUp(m_vertex_stream_buffer.GetCurrentOffset() + vertex_data_size,
+                        std::max(m_index_alignment, 4u));
     std::memcpy(m_vertex_stream_buffer.GetHostPointer() + index_offset, m_cpu_index_buffer.data(),
                 index_data_size);
     *out_base_index = index_offset / sizeof(u16);
