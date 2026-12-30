@@ -89,6 +89,8 @@ protected:
   static constexpr int INDEX_WITH_VERTICES = 128;
   static constexpr int INDEX_REMAP = 512;
   static constexpr int INDEX_FROM_MEMORY = 1024;
+  static constexpr int INDEX_BARRIERS = 2048;
+  u32 m_index_buffer_size = INDEX_STREAM_BUFFER_SIZE;
   // At the first difference: what makes the written indices visible to the GPU again?
   void ExamineIndexBuffer(u32 offset, u32 size);
   u32 CountWrongIndices(u32 offset, u32 size);

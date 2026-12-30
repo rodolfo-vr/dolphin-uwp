@@ -58,8 +58,11 @@ bool VertexManager::Initialize()
   if (!VertexManagerBase::Initialize())
     return false;
 
+  // At least two draws of the largest size have to fit.
+  m_index_buffer_size =
+      std::clamp(Config::Get(Config::GFX_HACK_XBOX_INDEX_RING), 2, 256) * 1024 * 1024;
   if (!m_vertex_stream_buffer.AllocateBuffer(VERTEX_STREAM_BUFFER_SIZE) ||
-      !m_index_stream_buffer.AllocateBuffer(INDEX_STREAM_BUFFER_SIZE) ||
+      !m_index_stream_buffer.AllocateBuffer(m_index_buffer_size) ||
       !m_uniform_stream_buffer.AllocateBuffer(UNIFORM_STREAM_BUFFER_SIZE) ||
       !m_texel_stream_buffer.AllocateBuffer(TEXEL_STREAM_BUFFER_SIZE))
   {
@@ -119,7 +122,7 @@ bool VertexManager::CreateIndexCopyResources()
   ID3D12Device* const device = g_dx_context->GetDevice();
   D3D12_RESOURCE_DESC desc = {};
   desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-  desc.Width = INDEX_STREAM_BUFFER_SIZE;
+  desc.Width = m_index_buffer_size;
   desc.Height = 1;
   desc.DepthOrArraySize = 1;
   desc.MipLevels = 1;
@@ -129,7 +132,7 @@ bool VertexManager::CreateIndexCopyResources()
   if ((m_draw_mode & INDEX_CHECK) != 0)
   {
     const D3D12_HEAP_PROPERTIES heap = {D3D12_HEAP_TYPE_READBACK};
-    const D3D12_RANGE range = {0, INDEX_STREAM_BUFFER_SIZE};
+    const D3D12_RANGE range = {0, m_index_buffer_size};
     void* pointer = nullptr;
     if (FAILED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
                                                D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
@@ -139,7 +142,7 @@ bool VertexManager::CreateIndexCopyResources()
       return false;
     }
     m_index_readback_pointer = static_cast<const u8*>(pointer);
-    m_index_shadow.resize(INDEX_STREAM_BUFFER_SIZE);
+    m_index_shadow.resize(m_index_buffer_size);
     if (FAILED(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,
                                               IID_PPV_ARGS(&m_check_allocator))) ||
         FAILED(device->CreateCommandList(1, D3D12_COMMAND_LIST_TYPE_DIRECT,
@@ -276,7 +279,7 @@ void VertexManager::RecordIndexCheck()
   {
     g_dx_context->GetCommandList()->CopyBufferRegion(m_index_readback.Get(), 0,
                                                      m_index_stream_buffer.GetBuffer(), 0,
-                                                     INDEX_STREAM_BUFFER_SIZE);
+                                                     m_index_buffer_size);
     return;
   }
   for (const auto& [offset, size] : m_index_ranges)
@@ -298,10 +301,28 @@ void VertexManager::CopyIndicesToGPU()
   copy.fence = g_dx_context->GetCurrentFenceValue();
   copy.allocator->Reset();
   copy.list->Reset(copy.allocator.Get(), nullptr);
+  D3D12_RESOURCE_BARRIER barrier = {};
+  barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+  barrier.Transition.pResource = m_index_gpu_buffer.Get();
+  barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+  // Buffers fall back to the common state after every command list.
+  const bool barriers = (m_draw_mode & INDEX_BARRIERS) != 0;
+  if (barriers)
+  {
+    barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COMMON;
+    barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
+    copy.list->ResourceBarrier(1, &barrier);
+  }
   for (const auto& [offset, size] : m_index_ranges)
   {
     copy.list->CopyBufferRegion(m_index_gpu_buffer.Get(), offset,
                                 m_index_stream_buffer.GetBuffer(), offset, size);
+  }
+  if (barriers)
+  {
+    barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
+    barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_INDEX_BUFFER;
+    copy.list->ResourceBarrier(1, &barrier);
   }
   copy.list->Close();
   ID3D12CommandList* const lists[] = {copy.list.Get()};
@@ -314,6 +335,14 @@ void VertexManager::FinishIndexCheck()
 {
   if ((m_draw_mode & INDEX_CHECK) == 0)
     return;
+  // After a hang the copy was never made, and the old bytes there mean nothing.
+  if (FAILED(g_dx_context->GetDevice()->GetDeviceRemovedReason()))
+  {
+    WARN_LOG_FMT(VIDEO, "INDEXCHECK: device lost after {} command lists, {} parts differed",
+                 m_index_checks, m_index_mismatches);
+    m_draw_mode &= ~INDEX_CHECK;
+    return;
+  }
   ++m_index_checks;
 #ifdef _WIN32
   PROCESS_MEMORY_COUNTERS counters = {};
@@ -330,9 +359,9 @@ void VertexManager::FinishIndexCheck()
     m_index_dumped = true;
     const std::string directory = File::GetUserPath(D_LOGS_IDX);
     File::IOFile(directory + "index-gpu.bin", "wb")
-        .WriteBytes(m_index_readback_pointer, INDEX_STREAM_BUFFER_SIZE);
+        .WriteBytes(m_index_readback_pointer, m_index_buffer_size);
     File::IOFile(directory + "index-cpu.bin", "wb")
-        .WriteBytes(m_index_shadow.data(), INDEX_STREAM_BUFFER_SIZE);
+        .WriteBytes(m_index_shadow.data(), m_index_buffer_size);
     NOTICE_LOG_FMT(VIDEO, "INDEXCHECK {}: whole buffer written, offset {:#x}", m_index_checks,
                    m_index_stream_buffer.GetCurrentOffset());
   }
