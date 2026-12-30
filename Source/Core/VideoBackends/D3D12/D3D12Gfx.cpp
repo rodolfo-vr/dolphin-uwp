@@ -554,7 +554,15 @@ void Gfx::OnConfigChanged(u32 bits)
 void Gfx::ExecuteCommandList(bool wait_for_completion)
 {
   PerfQuery::GetInstance()->ResolveQueries();
-  g_dx_context->ExecuteCommandList(wait_for_completion);
+  auto* const vertex_manager = static_cast<VertexManager*>(g_vertex_manager.get());
+  const bool check_indices = (m_draw_mode & 32) != 0 && vertex_manager;
+  if (check_indices)
+    vertex_manager->RecordIndexCheck();
+  if ((m_draw_mode & 64) != 0 && vertex_manager)
+    vertex_manager->CopyIndicesToGPU();
+  g_dx_context->ExecuteCommandList(wait_for_completion || check_indices);
+  if (check_indices)
+    vertex_manager->FinishIndexCheck();
   m_dirty_bits = DirtyState_All;
 }
 

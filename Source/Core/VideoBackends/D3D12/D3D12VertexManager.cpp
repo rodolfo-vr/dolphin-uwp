@@ -3,6 +3,12 @@
 
 #include "VideoBackends/D3D12/D3D12VertexManager.h"
 
+#include <algorithm>
+#include <cstring>
+#include <string>
+
+#include <fmt/format.h>
+
 #include "Common/Align.h"
 #include "Common/CommonTypes.h"
 #include "Common/Logging/Log.h"
@@ -47,6 +53,13 @@ bool VertexManager::Initialize()
     return false;
   }
 
+  m_draw_mode = Config::Get(Config::GFX_HACK_XBOX_DRAW_MODE);
+  if ((m_draw_mode & (INDEX_CHECK | INDEX_COPY)) != 0 && !CreateIndexCopyResources())
+  {
+    WARN_LOG_FMT(VIDEO, "No resources for the index check and copy");
+    m_draw_mode &= ~(INDEX_CHECK | INDEX_COPY);
+  }
+
   static constexpr std::array<std::pair<TexelBufferFormat, DXGI_FORMAT>, NUM_TEXEL_BUFFER_FORMATS>
       format_mapping = {{
           {TEXEL_BUFFER_FORMAT_R8_UINT, DXGI_FORMAT_R8_UINT},
@@ -85,6 +98,165 @@ bool VertexManager::Initialize()
 
   UploadAllConstants();
   return true;
+}
+
+bool VertexManager::CreateIndexCopyResources()
+{
+  ID3D12Device* const device = g_dx_context->GetDevice();
+  D3D12_RESOURCE_DESC desc = {};
+  desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+  desc.Width = INDEX_STREAM_BUFFER_SIZE;
+  desc.Height = 1;
+  desc.DepthOrArraySize = 1;
+  desc.MipLevels = 1;
+  desc.SampleDesc.Count = 1;
+  desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+
+  if ((m_draw_mode & INDEX_CHECK) != 0)
+  {
+    const D3D12_HEAP_PROPERTIES heap = {D3D12_HEAP_TYPE_READBACK};
+    const D3D12_RANGE range = {0, INDEX_STREAM_BUFFER_SIZE};
+    void* pointer = nullptr;
+    if (FAILED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
+                                               D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+                                               IID_PPV_ARGS(&m_index_readback))) ||
+        FAILED(m_index_readback->Map(0, &range, &pointer)))
+    {
+      return false;
+    }
+    m_index_readback_pointer = static_cast<const u8*>(pointer);
+    m_index_shadow.resize(INDEX_STREAM_BUFFER_SIZE);
+  }
+
+  if ((m_draw_mode & INDEX_COPY) != 0)
+  {
+    const D3D12_HEAP_PROPERTIES heap = {D3D12_HEAP_TYPE_DEFAULT};
+    if (FAILED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
+                                               D3D12_RESOURCE_STATE_COMMON, nullptr,
+                                               IID_PPV_ARGS(&m_index_gpu_buffer))))
+    {
+      return false;
+    }
+    for (CopyList& copy : m_copy_lists)
+    {
+      if (FAILED(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,
+                                                IID_PPV_ARGS(&copy.allocator))) ||
+          FAILED(device->CreateCommandList(1, D3D12_COMMAND_LIST_TYPE_DIRECT, copy.allocator.Get(),
+                                           nullptr, IID_PPV_ARGS(&copy.list))))
+      {
+        return false;
+      }
+      copy.list->Close();
+    }
+  }
+  return true;
+}
+
+void VertexManager::AddIndexRange(u32 offset, u32 size)
+{
+  if (size == 0)
+    return;
+  if ((m_draw_mode & INDEX_CHECK) != 0)
+  {
+    std::memcpy(m_index_shadow.data() + offset, m_index_stream_buffer.GetHostPointer() + offset,
+                size);
+  }
+  // Copies start and end at multiples of four bytes, neighbouring parts are merged.
+  if (!m_index_ranges.empty() &&
+      m_index_ranges.back().first + m_index_ranges.back().second == offset)
+  {
+    m_index_ranges.back().second += size;
+  }
+  else
+  {
+    m_index_ranges.emplace_back(offset, size);
+  }
+}
+
+void VertexManager::RecordIndexCheck()
+{
+  if ((m_draw_mode & INDEX_CHECK) == 0)
+    return;
+  for (const auto& [offset, size] : m_index_ranges)
+  {
+    g_dx_context->GetCommandList()->CopyBufferRegion(m_index_readback.Get(), offset,
+                                                     m_index_stream_buffer.GetBuffer(), offset,
+                                                     size);
+  }
+}
+
+void VertexManager::CopyIndicesToGPU()
+{
+  if ((m_draw_mode & INDEX_COPY) == 0 || m_index_ranges.empty())
+    return;
+  CopyList& copy = m_copy_lists[m_next_copy_list];
+  m_next_copy_list = (m_next_copy_list + 1) % m_copy_lists.size();
+  if (copy.fence != 0)
+    g_dx_context->WaitForFence(copy.fence);
+  copy.fence = g_dx_context->GetCurrentFenceValue();
+  copy.allocator->Reset();
+  copy.list->Reset(copy.allocator.Get(), nullptr);
+  for (const auto& [offset, size] : m_index_ranges)
+  {
+    copy.list->CopyBufferRegion(m_index_gpu_buffer.Get(), offset,
+                                m_index_stream_buffer.GetBuffer(), offset, size);
+  }
+  copy.list->Close();
+  ID3D12CommandList* const lists[] = {copy.list.Get()};
+  g_dx_context->GetCommandQueue()->ExecuteCommandLists(1, lists);
+  if ((m_draw_mode & INDEX_CHECK) == 0)
+    m_index_ranges.clear();
+}
+
+void VertexManager::FinishIndexCheck()
+{
+  if ((m_draw_mode & INDEX_CHECK) == 0)
+    return;
+  ++m_index_checks;
+  for (const auto& [offset, size] : m_index_ranges)
+  {
+    const u8* const seen = m_index_readback_pointer + offset;
+    const u8* const written = m_index_shadow.data() + offset;
+    const u8* const host = m_index_stream_buffer.GetHostPointer() + offset;
+    if (std::memcmp(seen, written, size) == 0 && std::memcmp(host, written, size) == 0)
+      continue;
+    u32 first = size;
+    u32 wrong = 0;
+    u32 wrong_host = 0;
+    for (u32 i = 0; i + 1 < size; i += sizeof(u16))
+    {
+      if (std::memcmp(seen + i, written + i, sizeof(u16)) != 0)
+      {
+        first = std::min(first, i);
+        ++wrong;
+      }
+      if (std::memcmp(host + i, written + i, sizeof(u16)) != 0)
+        ++wrong_host;
+    }
+    if (++m_index_mismatches > 40)
+      continue;
+    const auto text = [first, size](const u8* data) {
+      std::string result;
+      for (u32 i = first; i + 1 < size && i < first + 24 * sizeof(u16); i += sizeof(u16))
+      {
+        u16 value;
+        std::memcpy(&value, data + i, sizeof(value));
+        result += fmt::format(" {}", value);
+      }
+      return result;
+    };
+    WARN_LOG_FMT(VIDEO,
+                 "INDEXCHECK {}: part {:#x} size {:#x}, GPU copy differs in {} from {:#x}, host in "
+                 "{}\n  written{}\n  GPU    {}\n  host   {}",
+                 m_index_checks, offset, size, wrong, offset + first, wrong_host, text(written),
+                 text(seen), text(host));
+  }
+  if (m_index_checks % 512 == 0)
+  {
+    NOTICE_LOG_FMT(VIDEO, "INDEXCHECK {} command lists, {} parts differ", m_index_checks,
+                   m_index_mismatches);
+  }
+  m_index_ranges.clear();
 }
 
 const u8* VertexManager::GetHostPointer(D3D12_GPU_VIRTUAL_ADDRESS address) const
@@ -135,7 +307,10 @@ void VertexManager::CheckStall()
 void VertexManager::ResetBuffer(u32 vertex_stride)
 {
   // Attempt to allocate from buffers
-  bool has_vbuffer_allocation = m_vertex_stream_buffer.ReserveMemory(MAXVBUFFERSIZE, vertex_stride);
+  const bool with_vertices = (m_draw_mode & INDEX_WITH_VERTICES) != 0;
+  const u32 vertex_space =
+      MAXVBUFFERSIZE + (with_vertices ? MAXIBUFFERSIZE * sizeof(u16) + sizeof(u32) : 0);
+  bool has_vbuffer_allocation = m_vertex_stream_buffer.ReserveMemory(vertex_space, vertex_stride);
   bool has_ibuffer_allocation =
       m_index_stream_buffer.ReserveMemory(MAXIBUFFERSIZE * sizeof(u16), sizeof(u16));
   if (!has_vbuffer_allocation || !has_ibuffer_allocation)
@@ -146,7 +321,7 @@ void VertexManager::ResetBuffer(u32 vertex_stride)
 
     // Attempt to allocate again, this may cause a fence wait
     if (!has_vbuffer_allocation)
-      has_vbuffer_allocation = m_vertex_stream_buffer.ReserveMemory(MAXVBUFFERSIZE, vertex_stride);
+      has_vbuffer_allocation = m_vertex_stream_buffer.ReserveMemory(vertex_space, vertex_stride);
     if (!has_ibuffer_allocation)
       has_ibuffer_allocation =
           m_index_stream_buffer.ReserveMemory(MAXIBUFFERSIZE * sizeof(u16), sizeof(u16));
@@ -160,7 +335,9 @@ void VertexManager::ResetBuffer(u32 vertex_stride)
   m_base_buffer_pointer = m_vertex_stream_buffer.GetHostPointer();
   m_end_buffer_pointer = m_vertex_stream_buffer.GetCurrentHostPointer() + MAXVBUFFERSIZE;
   m_cur_buffer_pointer = m_vertex_stream_buffer.GetCurrentHostPointer();
-  m_index_generator.Start(reinterpret_cast<u16*>(m_index_stream_buffer.GetCurrentHostPointer()));
+  m_index_generator.Start(with_vertices ? m_cpu_index_buffer.data() :
+                                          reinterpret_cast<u16*>(
+                                              m_index_stream_buffer.GetCurrentHostPointer()));
 }
 
 void VertexManager::CommitBuffer(u32 num_vertices, u32 vertex_stride, u32 num_indices,
@@ -175,7 +352,7 @@ void VertexManager::CommitBuffer(u32 num_vertices, u32 vertex_stride, u32 num_in
 
   // Every triangle gets its own vertices. They follow the shared ones, which nothing uses then.
   const u32 expanded_size = num_indices * vertex_stride;
-  if ((Config::Get(Config::GFX_HACK_XBOX_DRAW_MODE) & 2) != 0 && vertex_stride != 0 &&
+  if ((m_draw_mode & 2) != 0 && (m_draw_mode & INDEX_WITH_VERTICES) == 0 && vertex_stride != 0 &&
       num_indices > num_vertices && num_indices < UINT16_MAX &&
       !g_backend_info.bSupportsPrimitiveRestart &&
       vertex_data_size + expanded_size <= MAXVBUFFERSIZE)
@@ -192,8 +369,23 @@ void VertexManager::CommitBuffer(u32 num_vertices, u32 vertex_stride, u32 num_in
     vertex_data_size += expanded_size;
   }
 
-  m_vertex_stream_buffer.CommitMemory(vertex_data_size);
-  m_index_stream_buffer.CommitMemory(index_data_size);
+  if ((m_draw_mode & INDEX_WITH_VERTICES) != 0)
+  {
+    const u32 index_offset =
+        Common::AlignUp(m_vertex_stream_buffer.GetCurrentOffset() + vertex_data_size, 4u);
+    std::memcpy(m_vertex_stream_buffer.GetHostPointer() + index_offset, m_cpu_index_buffer.data(),
+                index_data_size);
+    *out_base_index = index_offset / sizeof(u16);
+    m_vertex_stream_buffer.CommitMemory(index_offset + index_data_size -
+                                        m_vertex_stream_buffer.GetCurrentOffset());
+  }
+  else
+  {
+    if ((m_draw_mode & (INDEX_CHECK | INDEX_COPY)) != 0)
+      AddIndexRange(m_index_stream_buffer.GetCurrentOffset(), index_data_size);
+    m_vertex_stream_buffer.CommitMemory(vertex_data_size);
+    m_index_stream_buffer.CommitMemory(index_data_size);
+  }
 
   ADDSTAT(g_stats.this_frame.bytes_vertex_streamed, static_cast<int>(vertex_data_size));
   ADDSTAT(g_stats.this_frame.bytes_index_streamed, static_cast<int>(index_data_size));
@@ -201,8 +393,12 @@ void VertexManager::CommitBuffer(u32 num_vertices, u32 vertex_stride, u32 num_in
   Gfx::GetInstance()->SetVertexBuffer(m_vertex_stream_buffer.GetGPUPointer(),
                                       m_vertex_srv.cpu_handle, vertex_stride,
                                       m_vertex_stream_buffer.GetSize());
-  Gfx::GetInstance()->SetIndexBuffer(m_index_stream_buffer.GetGPUPointer(),
-                                     m_index_stream_buffer.GetSize(), DXGI_FORMAT_R16_UINT);
+  const StreamBuffer& index_buffer =
+      (m_draw_mode & INDEX_WITH_VERTICES) != 0 ? m_vertex_stream_buffer : m_index_stream_buffer;
+  Gfx::GetInstance()->SetIndexBuffer((m_draw_mode & INDEX_COPY) != 0 ?
+                                         m_index_gpu_buffer->GetGPUVirtualAddress() :
+                                         index_buffer.GetGPUPointer(),
+                                     index_buffer.GetSize(), DXGI_FORMAT_R16_UINT);
 }
 
 void VertexManager::UploadUniforms()

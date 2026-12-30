@@ -5,6 +5,8 @@
 
 #include <array>
 #include <memory>
+#include <utility>
+#include <vector>
 
 #include "VideoBackends/D3D12/D3D12StreamBuffer.h"
 #include "VideoBackends/D3D12/DescriptorHeapManager.h"
@@ -27,6 +29,12 @@ public:
 
   // CPU address of vertices, indices or constants that a draw uses; nullptr for anything else.
   const u8* GetHostPointer(D3D12_GPU_VIRTUAL_ADDRESS address) const;
+
+  // Bits 32 and 64 of XboxDrawMode. The first is called before a command list is closed, the second
+  // when it has been closed and not yet been executed, the third when the GPU is done with it.
+  void RecordIndexCheck();
+  void CopyIndicesToGPU();
+  void FinishIndexCheck();
 
   void UploadUtilityUniforms(const void* uniforms, u32 uniforms_size) override;
   bool UploadTexelBuffer(const void* data, u32 data_size, TexelBufferFormat format,
@@ -74,6 +82,29 @@ protected:
   std::array<PixelConstantsCopy, 8> m_pixel_constants_copies;
   size_t m_next_pixel_constants_copy = 0;
   bool m_reuse_pixel_constants = true;
+
+  static constexpr int INDEX_CHECK = 32;
+  static constexpr int INDEX_COPY = 64;
+  static constexpr int INDEX_WITH_VERTICES = 128;
+  bool CreateIndexCopyResources();
+  void AddIndexRange(u32 offset, u32 size);
+  int m_draw_mode = 0;
+  // Written parts of the index buffer in the current command list: offset and size
+  std::vector<std::pair<u32, u32>> m_index_ranges;
+  std::vector<u8> m_index_shadow;
+  ComPtr<ID3D12Resource> m_index_readback;
+  const u8* m_index_readback_pointer = nullptr;
+  ComPtr<ID3D12Resource> m_index_gpu_buffer;
+  struct CopyList
+  {
+    ComPtr<ID3D12CommandAllocator> allocator;
+    ComPtr<ID3D12GraphicsCommandList> list;
+    u64 fence = 0;
+  };
+  std::array<CopyList, 8> m_copy_lists;
+  size_t m_next_copy_list = 0;
+  u32 m_index_mismatches = 0;
+  u32 m_index_checks = 0;
 };
 
 }  // namespace DX12
