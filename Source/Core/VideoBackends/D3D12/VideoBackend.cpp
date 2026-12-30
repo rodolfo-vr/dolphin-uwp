@@ -56,9 +56,11 @@ void VideoBackend::FillBackendInfo()
   g_backend_info.bSupportsExclusiveFullscreen = true;
   g_backend_info.bSupportsDualSourceBlend = true;
   // The Xbox One GPU hangs now and then while it draws triangle strips with restart indices, for
-  // example the text of Super Smash Bros. Melee. Bit 512 draws triangle lists instead.
+  // example the text of Super Smash Bros. Melee. Bit 512 draws triangle lists instead. So does
+  // drawing without indices.
   g_backend_info.bSupportsPrimitiveRestart =
-      (Config::Get(Config::GFX_HACK_XBOX_UPLOAD_HEAP) & 512) == 0;
+      (Config::Get(Config::GFX_HACK_XBOX_UPLOAD_HEAP) & 512) == 0 &&
+      (Config::Get(Config::GFX_HACK_XBOX_DRAW_MODE) & 8192) == 0;
   g_backend_info.bSupportsGeometryShaders = true;
   g_backend_info.bSupports3DVision = false;
   g_backend_info.bSupportsEarlyZ = true;

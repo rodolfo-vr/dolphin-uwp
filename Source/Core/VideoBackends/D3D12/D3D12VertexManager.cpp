@@ -469,6 +469,50 @@ void VertexManager::CheckStall()
   }
 }
 
+#ifdef _M_X86_64
+// Copies whole blocks of 16 bytes, up to 15 bytes too much behind every vertex. The next vertex
+// covers them.
+template <u32 blocks>
+static void CopyVertexBlocks(u8* target, const u8* source, const u16* indices, u32 count,
+                             u32 stride)
+{
+  for (u32 i = 0; i < count; ++i, target += stride)
+  {
+    const u8* const vertex = source + static_cast<size_t>(indices[i]) * stride;
+    for (u32 block = 0; block < blocks; ++block)
+    {
+      _mm_storeu_si128(reinterpret_cast<__m128i*>(target + block * 16),
+                       _mm_loadu_si128(reinterpret_cast<const __m128i*>(vertex + block * 16)));
+    }
+  }
+}
+#endif
+
+static void CopyVertices(u8* target, const u8* source, const u16* indices, u32 count, u32 stride)
+{
+#ifdef _M_X86_64
+  switch ((stride + 15) / 16)
+  {
+  case 1:
+    return CopyVertexBlocks<1>(target, source, indices, count, stride);
+  case 2:
+    return CopyVertexBlocks<2>(target, source, indices, count, stride);
+  case 3:
+    return CopyVertexBlocks<3>(target, source, indices, count, stride);
+  case 4:
+    return CopyVertexBlocks<4>(target, source, indices, count, stride);
+  case 5:
+    return CopyVertexBlocks<5>(target, source, indices, count, stride);
+  case 6:
+    return CopyVertexBlocks<6>(target, source, indices, count, stride);
+  default:
+    break;
+  }
+#endif
+  for (u32 i = 0; i < count; ++i, target += stride)
+    std::memcpy(target, source + static_cast<size_t>(indices[i]) * stride, stride);
+}
+
 void VertexManager::ResetBuffer(u32 vertex_stride)
 {
   // Attempt to allocate from buffers
@@ -538,12 +582,10 @@ void VertexManager::CommitBuffer(u32 num_vertices, u32 vertex_stride, u32 num_in
     {
       without_indices = true;
     }
-    else if (vertex_data_size + expanded_size <= MAXVBUFFERSIZE)
+    else if (vertex_data_size + expanded_size + 16 <= MAXVBUFFERSIZE)
     {
-      const u8* const shared = m_vertex_stream_buffer.GetCurrentHostPointer();
-      u8* own = m_vertex_stream_buffer.GetCurrentHostPointer() + vertex_data_size;
-      for (u32 i = 0; i < num_indices; ++i, own += vertex_stride)
-        std::memcpy(own, shared + indices[i] * vertex_stride, vertex_stride);
+      u8* const shared = m_vertex_stream_buffer.GetCurrentHostPointer();
+      CopyVertices(shared + vertex_data_size, shared, indices, num_indices, vertex_stride);
       *out_base_vertex += num_vertices;
       vertex_data_size += expanded_size;
       without_indices = true;
