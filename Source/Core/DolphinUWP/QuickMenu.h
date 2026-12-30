@@ -38,6 +38,7 @@ public:
     Exit,
     OpenDebugger,
     PickDisc,
+    LoadSelectedState,
     PickStateToLoad,
     PickStateToSave,
     PickGBAROM,

@@ -85,6 +85,9 @@ public:
   // Pauses while the app is in the background, when the setting is enabled.
   void SetFocused(bool focused);
 
+  // Loads a state now, or once the game has run for as long as XboxStateDelay asks for.
+  void LoadStateWhenReady(std::function<void()> load);
+
   bool IsActive() const { return m_active; }
   // True while an in-game overlay or a file picker owns the controller.
   bool IsOverlayActive() const
@@ -207,6 +210,8 @@ private:
   std::string m_title_game_id;
   int m_wii_extension_sync_frame = 0;
   bool m_wii_extension_synced = false;
+  float m_running_seconds = 0.0f;
+  std::function<void()> m_delayed_load;
   bool m_paused_by_menu = false;
   bool m_paused_by_suspend = false;
   bool m_paused_by_user = false;

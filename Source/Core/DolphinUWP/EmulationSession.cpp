@@ -22,6 +22,7 @@
 #include "Core/Boot/Boot.h"
 #include "Core/BootManager.h"
 #include "Core/Config/AchievementSettings.h"
+#include "Core/Config/GraphicsSettings.h"
 #include "Core/Config/MainSettings.h"
 #include "Core/ConfigManager.h"
 #include "Core/Core.h"
@@ -158,6 +159,8 @@ bool EmulationSession::Start(std::unique_ptr<BootParameters> boot, std::string t
   m_release_barrier = false;
   m_force_stop_deadline.reset();
   m_present_pending = false;
+  m_running_seconds = 0.0f;
+  m_delayed_load = nullptr;
   m_picker_open = false;
   m_overlay = Overlay::None;
   m_prompt_visible = false;
@@ -255,6 +258,13 @@ void EmulationSession::Update(const FrameInput& input, bool quick_menu_requested
   {
     m_previous_input = input;
     return;
+  }
+
+  if (Core::GetState(system) == Core::State::Running)
+  {
+    m_running_seconds += input.deltaSeconds;
+    if (m_delayed_load && m_running_seconds >= Config::Get(Config::GFX_HACK_XBOX_STATE_DELAY))
+      std::exchange(m_delayed_load, nullptr)();
   }
 
   if (m_active && system.IsWii() && Core::IsRunning(system) && m_overlay == Overlay::None &&
@@ -624,14 +634,14 @@ void EmulationSession::HandleHotkey(HotkeyScheduler::Action action, int argument
     break;
   case Action::LoadStateSlot:
     m_menu.SetSelectedSlot(static_cast<u32>(argument));
-    State::Load(system, static_cast<u32>(argument));
+    LoadStateWhenReady([&system, argument] { State::Load(system, static_cast<u32>(argument)); });
     break;
   case Action::SaveStateSlot:
     m_menu.SetSelectedSlot(static_cast<u32>(argument));
     State::Save(system, static_cast<u32>(argument));
     break;
   case Action::LoadLastState:
-    State::LoadLastSaved(system, argument);
+    LoadStateWhenReady([&system, argument] { State::LoadLastSaved(system, argument); });
     break;
   case Action::LoadStateFile:
     PickStateToLoad();
@@ -647,7 +657,8 @@ void EmulationSession::HandleHotkey(HotkeyScheduler::Action action, int argument
     State::Save(system, m_menu.GetSelectedSlot());
     break;
   case Action::LoadSelectedState:
-    State::Load(system, m_menu.GetSelectedSlot());
+    LoadStateWhenReady(
+        [&system, slot = m_menu.GetSelectedSlot()] { State::Load(system, slot); });
     break;
   case Action::IncrementStateSlot:
     m_menu.SetSelectedSlot(m_menu.GetSelectedSlot() % STATE_SLOT_COUNT + 1);
@@ -864,10 +875,24 @@ void EmulationSession::PickDisc()
                   });
 }
 
+void EmulationSession::LoadStateWhenReady(std::function<void()> load)
+{
+  const float wait = Config::Get(Config::GFX_HACK_XBOX_STATE_DELAY) - m_running_seconds;
+  if (wait <= 0.0f)
+  {
+    m_delayed_load = nullptr;
+    load();
+    return;
+  }
+  m_delayed_load = std::move(load);
+  OSD::AddMessage(fmt::format("The state will be loaded in {:.0f} seconds", std::ceil(wait)),
+                  static_cast<u32>(wait * 1000.0f));
+}
+
 void EmulationSession::PickStateToLoad()
 {
-  PickWhilePaused(false, GetStateFileTypes(), L"dolphin-state-file", [](const std::string& path) {
-    State::LoadAs(Core::System::GetInstance(), path);
+  PickWhilePaused(false, GetStateFileTypes(), L"dolphin-state-file", [this](const std::string& path) {
+    LoadStateWhenReady([path] { State::LoadAs(Core::System::GetInstance(), path); });
   });
 }
 
@@ -1065,6 +1090,10 @@ void EmulationSession::ApplyMenuEffect(QuickMenu::Effect effect)
     break;
   case QuickMenu::Effect::PickDisc:
     PickDisc();
+    break;
+  case QuickMenu::Effect::LoadSelectedState:
+    HandleHotkey(HotkeyScheduler::Action::LoadSelectedState, 0);
+    CloseOverlay();
     break;
   case QuickMenu::Effect::PickStateToLoad:
     PickStateToLoad();

@@ -1274,8 +1274,7 @@ void QuickMenu::ApplyChoice(const std::string& row, const Choice& choice, Effect
     }
     else
     {
-      State::Load(system, m_last_slot);
-      *effect = Effect::Close;
+      *effect = Effect::LoadSelectedState;
     }
     return;
   }

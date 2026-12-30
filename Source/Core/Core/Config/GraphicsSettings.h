@@ -186,6 +186,7 @@ extern const Info<bool> GFX_HACK_XBOX_INIT_TARGETS;
 extern const Info<bool> GFX_HACK_XBOX_UPLOAD_SLICES;
 extern const Info<int> GFX_HACK_XBOX_KEEP_RESOURCES;
 extern const Info<int> GFX_HACK_XBOX_PLAIN_TARGETS;
+extern const Info<int> GFX_HACK_XBOX_STATE_DELAY;
 extern const Info<int> GFX_HACK_XBOX_TRACE_DRAW;
 extern const Info<bool> GFX_HACK_XBOX_UPLOAD_FENCE;
 extern const Info<u32> GFX_HACK_MISSING_COLOR_VALUE;

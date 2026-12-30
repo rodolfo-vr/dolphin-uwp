@@ -610,7 +610,8 @@ private:
       if (command.starts_with("save "))
         State::SaveAs(system, command.substr(5));
       else
-        State::LoadAs(system, command.substr(5));
+        m_session.LoadStateWhenReady(
+            [&system, path = command.substr(5)] { State::LoadAs(system, path); });
       return;
     }
     if (m_session.IsActive())
