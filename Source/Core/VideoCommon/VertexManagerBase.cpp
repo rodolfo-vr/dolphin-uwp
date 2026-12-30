@@ -664,6 +664,7 @@ void VertexManagerBase::DoState(PointerWrap& p)
   {
     // Flush old vertex data before loading state.
     Flush();
+    m_has_drawn = true;
   }
 
   m_shader_uids_changed = true;
@@ -1079,6 +1080,7 @@ void VertexManagerBase::RenderDrawCall(PixelShaderManager& pixel_shader_manager,
   if (PerfQueryBase::ShouldEmulate())
     g_perf_query->EnableQuery(bpmem.zcontrol.early_ztest ? PQG_ZCOMP_ZCOMPLOC : PQG_ZCOMP);
 
+  m_has_drawn = true;
   DrawCurrentBatch(base_index, m_index_generator.GetIndexLen(), base_vertex);
 
   // Track the total emulated state draws

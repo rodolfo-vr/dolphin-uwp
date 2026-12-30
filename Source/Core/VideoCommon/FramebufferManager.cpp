@@ -290,6 +290,8 @@ bool FramebufferManager::CreateEFBFramebuffer(int efb_scale)
   }
 
   // Clear the renderable textures out.
+  g_gfx->SetAndClearFramebuffer(m_efb_convert_framebuffer.get(), {{0.0f, 0.0f, 0.0f, 0.0f}},
+                                g_backend_info.bSupportsReversedDepthRange ? 1.0f : 0.0f);
   g_gfx->SetAndClearFramebuffer(m_efb_framebuffer.get(), {{0.0f, 0.0f, 0.0f, 0.0f}},
                                 g_backend_info.bSupportsReversedDepthRange ? 1.0f : 0.0f);
 
@@ -384,6 +386,11 @@ bool FramebufferManager::ReinterpretPixelData(EFBReinterpretType convtype)
 {
   if (!m_format_conversion_pipelines[static_cast<u32>(convtype)])
     return false;
+
+  // Luigi's Mansion changes the format several times before its first draw, and in about one start
+  // of twelve the GPU of the Xbox One S hangs in one of these passes. There is nothing to convert yet.
+  if (!g_vertex_manager->HasDrawn())
+    return true;
 
   // Draw to the secondary framebuffer.
   // We don't discard here because discarding the framebuffer also throws away the depth

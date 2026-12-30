@@ -118,6 +118,8 @@ public:
 
   void Flush();
   bool HasSendableVertices() const { return !m_is_flushed && !m_cull_all; }
+  // False until the game has drawn something or a state was loaded: the EFB holds only clears.
+  bool HasDrawn() const { return m_has_drawn; }
 
   void DoState(PointerWrap& p);
 
@@ -200,6 +202,7 @@ protected:
 
   BitSet32 UsedTextures() const;
 
+  bool m_has_drawn = false;
   u8* m_cur_buffer_pointer = nullptr;
   u8* m_base_buffer_pointer = nullptr;
   u8* m_end_buffer_pointer = nullptr;
