@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <iterator>
 #include <utility>
 
 #include <fmt/format.h>
@@ -91,30 +92,38 @@ bool IndexCanary::Create()
     return false;
 
   constexpr u32 size = MAX_SLOTS * SLOT_SIZE;
-  m_indices = CreateBuffer(D3D12_HEAP_TYPE_UPLOAD, 4096, D3D12_RESOURCE_STATE_GENERIC_READ);
+  m_indices = CreateBuffer(D3D12_HEAP_TYPE_UPLOAD, 8192, D3D12_RESOURCE_STATE_GENERIC_READ);
+  m_gpu_indices = CreateBuffer(D3D12_HEAP_TYPE_DEFAULT, 8192, D3D12_RESOURCE_STATE_COPY_DEST);
   m_zeros = CreateBuffer(D3D12_HEAP_TYPE_UPLOAD, size, D3D12_RESOURCE_STATE_GENERIC_READ);
   m_readback = CreateBuffer(D3D12_HEAP_TYPE_READBACK, size, D3D12_RESOURCE_STATE_COPY_DEST);
   m_seen = CreateBuffer(D3D12_HEAP_TYPE_DEFAULT, size, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, true);
-  if (!m_indices || !m_zeros || !m_readback || !m_seen)
+  if (!m_indices || !m_gpu_indices || !m_zeros || !m_readback || !m_seen)
   {
     m_pipeline.Reset();
     return false;
   }
 
+  // Offsets: 0 aligned, 2050 misaligned, 4096 as 32 bit
   void* pointer = nullptr;
   m_zeros->Map(0, nullptr, &pointer);
   std::memset(pointer, 0, size);
   m_indices->Map(0, nullptr, &pointer);
-  u16* const indices = static_cast<u16*>(pointer);
+  u8* const bytes = static_cast<u8*>(pointer);
   for (u32 i = 0; i < NUM_INDICES; ++i)
   {
     // Every index once and none next to each other, so nothing is shared between triangles
-    const u16 index = static_cast<u16>((i * 7 + 3) % 4001);
-    indices[65 + i] = index;
+    const u32 index = (i * 7 + 3) % 4001;
+    const u16 short_index = static_cast<u16>(index);
+    std::memcpy(bytes + i * 2, &short_index, 2);
+    std::memcpy(bytes + 2050 + i * 2, &short_index, 2);
+    std::memcpy(bytes + 4096 + i * 4, &index, 4);
     m_expected.push_back(index);
+    if (i < NUM_FEW_INDICES)
+      m_expected_few.push_back(index);
+    m_expected_sequence.push_back(i);
   }
   std::sort(m_expected.begin(), m_expected.end());
-  m_index_view = {m_indices->GetGPUVirtualAddress(), 4096, DXGI_FORMAT_R16_UINT};
+  std::sort(m_expected_few.begin(), m_expected_few.end());
   m_readback->Map(0, nullptr, &pointer);
   m_readback_pointer = static_cast<const u32*>(pointer);
   return true;
@@ -126,20 +135,6 @@ void IndexCanary::Note(std::string text)
     m_notes.push_back(std::move(text));
 }
 
-void IndexCanary::Draw(ID3D12GraphicsCommandList* list)
-{
-  if (!IsActive() || m_slot_notes.size() >= MAX_SLOTS)
-    return;
-  list->SetGraphicsRootSignature(m_root_signature.Get());
-  list->SetPipelineState(m_pipeline.Get());
-  list->SetGraphicsRoot32BitConstant(0, static_cast<u32>(m_slot_notes.size()) * SLOT_SIZE, 0);
-  list->SetGraphicsRootUnorderedAccessView(1, m_seen->GetGPUVirtualAddress());
-  list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-  list->IASetIndexBuffer(&m_index_view);
-  list->DrawIndexedInstanced(NUM_INDICES, 1, 65, 0, 0);
-  m_slot_notes.push_back(m_notes.size());
-}
-
 static void Transition(ID3D12GraphicsCommandList* list, ID3D12Resource* resource,
                        D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after)
 {
@@ -147,6 +142,54 @@ static void Transition(ID3D12GraphicsCommandList* list, ID3D12Resource* resource
   barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
   barrier.Transition = {resource, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, before, after};
   list->ResourceBarrier(1, &barrier);
+}
+
+void IndexCanary::Draw(ID3D12GraphicsCommandList* list)
+{
+  if (!IsActive() || m_slot_notes.size() >= MAX_SLOTS)
+    return;
+  if (!m_gpu_indices_ready)
+  {
+    m_gpu_indices_ready = true;
+    list->CopyBufferRegion(m_gpu_indices.Get(), 0, m_indices.Get(), 0, 8192);
+    Transition(list, m_gpu_indices.Get(), D3D12_RESOURCE_STATE_COPY_DEST,
+               D3D12_RESOURCE_STATE_INDEX_BUFFER);
+  }
+  const u32 way = m_next_way;
+  m_next_way = (m_next_way + 1) % NUM_WAYS;
+  list->SetGraphicsRootSignature(m_root_signature.Get());
+  list->SetPipelineState(m_pipeline.Get());
+  list->SetGraphicsRoot32BitConstant(0, static_cast<u32>(m_slot_notes.size()) * SLOT_SIZE, 0);
+  list->SetGraphicsRootUnorderedAccessView(1, m_seen->GetGPUVirtualAddress());
+  list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+  D3D12_INDEX_BUFFER_VIEW view = {m_indices->GetGPUVirtualAddress(), 8192, DXGI_FORMAT_R16_UINT};
+  u32 first = 0;
+  u32 count = NUM_INDICES;
+  switch (way)
+  {
+  case WAY_MISALIGNED:
+    first = 1025;
+    break;
+  case WAY_FEW:
+    count = NUM_FEW_INDICES;
+    break;
+  case WAY_32_BIT:
+    view.Format = DXGI_FORMAT_R32_UINT;
+    first = 1024;
+    break;
+  case WAY_GPU_MEMORY:
+    view.BufferLocation = m_gpu_indices->GetGPUVirtualAddress();
+    break;
+  default:
+    break;
+  }
+  list->IASetIndexBuffer(&view);
+  if (way == WAY_NO_INDICES)
+    list->DrawInstanced(NUM_INDICES, 1, 0, 0);
+  else
+    list->DrawIndexedInstanced(count, 1, first, 0, 0);
+  m_slot_notes.push_back(m_notes.size());
+  m_slot_ways.push_back(way);
 }
 
 void IndexCanary::RecordResults(ID3D12GraphicsCommandList* list)
@@ -179,42 +222,61 @@ void IndexCanary::CheckResults(u64 command_list)
     return;
   }
 
+  static constexpr std::array<const char*, NUM_WAYS> names = {
+      "aligned", "misaligned", "few", "32 bit", "gpu memory", "no indices"};
   for (size_t slot = 0; slot < m_slot_notes.size(); ++slot)
   {
+    const u32 way = m_slot_ways[slot];
+    Result& result = m_results[way];
+    const std::vector<u32>& expected = way == WAY_NO_INDICES ? m_expected_sequence :
+                                       way == WAY_FEW        ? m_expected_few :
+                                                               m_expected;
     const u32* const data = m_readback_pointer + slot * SLOT_SIZE / sizeof(u32);
     const u32 count = data[0];
     std::vector<u32> seen(data + 1, data + 1 + std::min(count, 1000u));
     std::vector<u32> sorted = seen;
     std::sort(sorted.begin(), sorted.end());
-    if (sorted == m_expected)
+    ++result.checks;
+    if (sorted == expected)
       continue;
 
-    std::string values;
-    for (size_t i = 0; i < std::min<size_t>(seen.size(), 200); ++i)
-      values += fmt::format(" {}", seen[i]);
-    WARN_LOG_FMT(VIDEO, "CANARY command list {} ({} checked): wrong after {} of {} checks, {} vertices:{}",
-                 command_list, m_lists, slot, m_slot_notes.size(), count, values);
-    if (m_reports == 0)
-    {
-      WARN_LOG_FMT(VIDEO, "CANARY command list before:");
-      for (const std::string& note : m_previous_notes)
-        WARN_LOG_FMT(VIDEO, "CANARY   {}", note);
-      WARN_LOG_FMT(VIDEO, "CANARY this command list:");
-      for (size_t i = 0; i < m_notes.size(); ++i)
-      {
-        WARN_LOG_FMT(VIDEO, "CANARY {} {}", i < m_slot_notes[slot] ? "before" : "after ",
-                     m_notes[i]);
-      }
-    }
-    if (++m_reports >= 12)
-      m_finished = true;
-    break;
+    std::vector<u32> missing;
+    std::vector<u32> foreign;
+    std::set_difference(expected.begin(), expected.end(), sorted.begin(), sorted.end(),
+                        std::back_inserter(missing));
+    std::set_difference(sorted.begin(), sorted.end(), expected.begin(), expected.end(),
+                        std::back_inserter(foreign));
+    ++result.wrong;
+    result.missing += static_cast<u32>(missing.size());
+    result.foreign += static_cast<u32>(foreign.size());
+    if (++result.reports > 6)
+      continue;
+    const auto text = [](const std::vector<u32>& values) {
+      std::string line;
+      for (size_t i = 0; i < std::min<size_t>(values.size(), 40); ++i)
+        line += fmt::format(" {}", values[i]);
+      return line;
+    };
+    WARN_LOG_FMT(VIDEO,
+                 "CANARY {} in command list {}, check {} of {}: {} vertices, missing {}:{}, "
+                 "foreign {}:{}, order{}",
+                 names[way], command_list, slot, m_slot_notes.size(), count, missing.size(),
+                 text(missing), foreign.size(), text(foreign), text(seen));
   }
 
-  if (m_lists % 512 == 0)
-    NOTICE_LOG_FMT(VIDEO, "CANARY {} command lists checked, {} reports", m_lists, m_reports);
-  m_previous_notes = std::move(m_notes);
+  if (m_lists % 128 == 0)
+  {
+    std::string line;
+    for (u32 way = 0; way < NUM_WAYS; ++way)
+    {
+      const Result& result = m_results[way];
+      line += fmt::format(" | {}: {} of {} wrong, missing {}, foreign {}", names[way], result.wrong,
+                          result.checks, result.missing, result.foreign);
+    }
+    NOTICE_LOG_FMT(VIDEO, "CANARY {} command lists{}", m_lists, line);
+  }
   m_notes.clear();
   m_slot_notes.clear();
+  m_slot_ways.clear();
 }
 }  // namespace DX12
