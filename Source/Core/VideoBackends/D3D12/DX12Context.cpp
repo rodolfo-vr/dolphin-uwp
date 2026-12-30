@@ -386,6 +386,17 @@ static bool BuildRootSignature(ID3D12Device* device, ID3D12RootSignature** sig_p
   return true;
 }
 
+bool DXContext::SerializeRootSignature(const D3D12_ROOT_SIGNATURE_DESC& desc,
+                                       ID3D12RootSignature** root_signature)
+{
+  ComPtr<ID3DBlob> blob;
+  ComPtr<ID3DBlob> error_blob;
+  return SUCCEEDED(s_d3d12_serialize_root_signature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &blob,
+                                                    &error_blob)) &&
+         SUCCEEDED(m_device->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(),
+                                                 IID_PPV_ARGS(root_signature)));
+}
+
 bool DXContext::CreateRootSignatures()
 {
   return CreateGXRootSignature() && CreateUtilityRootSignature() && CreateComputeRootSignature();

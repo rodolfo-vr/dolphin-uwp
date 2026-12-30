@@ -6,6 +6,8 @@
 #include <chrono>
 #include <cstring>
 
+#include <fmt/format.h>
+
 #include "Common/FileUtil.h"
 #include "Common/IOFile.h"
 #include "Common/Logging/Log.h"
@@ -41,6 +43,9 @@ Gfx::Gfx(std::unique_ptr<SwapChain> swap_chain, float backbuffer_scale)
 {
   m_state.root_signature = g_dx_context->GetGXRootSignature();
   m_draw_mode = Config::Get(Config::GFX_HACK_XBOX_DRAW_MODE);
+  m_canary_interval = Config::Get(Config::GFX_HACK_XBOX_CANARY);
+  if (m_canary_interval > 0 && !m_canary.Create())
+    WARN_LOG_FMT(VIDEO, "CANARY is not possible");
   m_reuse_srv_tables = (Config::Get(Config::GFX_HACK_XBOX_UPLOAD_HEAP) &
                         StreamBuffer::XBOX_NO_TABLE_CACHE) == 0;
 
@@ -392,6 +397,27 @@ void Gfx::TraceDraw(const char* what, u32 first, u32 count, u32 base)
        m_current_framebuffer->GetHeight(), {}});
 }
 
+void Gfx::CheckIndexReading()
+{
+  if (!m_canary.IsActive())
+    return;
+  const auto& config = m_current_pipeline->m_config;
+  m_canary.Note(fmt::format(
+      "  drawn with pipeline {} usage {} raster {:#x} depth {:#x} blend {:#x} gs {} stride {} "
+      "samples {} target {}x{} viewport {},{} {}x{} z {}..{} scissor {},{},{},{}",
+      fmt::ptr(m_current_pipeline), static_cast<int>(config.usage), config.rasterization_state.hex,
+      config.depth_state.hex, config.blending_state.hex, config.geometry_shader != nullptr,
+      m_state.vertex_buffer.StrideInBytes, config.framebuffer_state.samples.Value(),
+      m_current_framebuffer->GetWidth(), m_current_framebuffer->GetHeight(),
+      m_state.viewport.TopLeftX, m_state.viewport.TopLeftY, m_state.viewport.Width,
+      m_state.viewport.Height, m_state.viewport.MinDepth, m_state.viewport.MaxDepth,
+      m_state.scissor.left, m_state.scissor.top, m_state.scissor.right, m_state.scissor.bottom));
+  if (++m_canary_draws % m_canary_interval != 0)
+    return;
+  m_canary.Draw(g_dx_context->GetCommandList());
+  m_dirty_bits = DirtyState_All;
+}
+
 void Gfx::Draw(u32 base_vertex, u32 num_vertices)
 {
   if (!ApplyState())
@@ -400,6 +426,11 @@ void Gfx::Draw(u32 base_vertex, u32 num_vertices)
   TraceDraw("draw", base_vertex, num_vertices, 0);
   g_dx_context->GetCommandList()->DrawInstanced(num_vertices, 1, base_vertex, 0);
   g_dx_context->GetBreadcrumbs().End(g_dx_context->GetCommandList());
+  if (m_canary.IsActive())
+  {
+    m_canary.Note(fmt::format("draw first {} count {}", base_vertex, num_vertices));
+    CheckIndexReading();
+  }
 }
 
 void Gfx::DrawIndexed(u32 base_index, u32 num_indices, u32 base_vertex)
@@ -433,6 +464,12 @@ void Gfx::DrawIndexed(u32 base_index, u32 num_indices, u32 base_vertex)
     cmdlist->DrawIndexedInstanced(num_indices, 1, base_index, base_vertex, 0);
   }
   g_dx_context->GetBreadcrumbs().End(g_dx_context->GetCommandList());
+  if (m_canary.IsActive())
+  {
+    m_canary.Note(
+        fmt::format("indexed first {} count {} base {}", base_index, num_indices, base_vertex));
+    CheckIndexReading();
+  }
 }
 
 void Gfx::DispatchComputeShader(const AbstractShader* shader, u32 groupsize_x, u32 groupsize_y,
@@ -463,6 +500,8 @@ void Gfx::DispatchComputeShader(const AbstractShader* shader, u32 groupsize_x, u
   g_dx_context->GetBreadcrumbs().Begin(
       cmdlist, {.what = "dispatch", .list = g_dx_context->GetCurrentFenceValue()});
   cmdlist->Dispatch(groups_x, groups_y, groups_z);
+  if (m_canary.IsActive())
+    m_canary.Note(fmt::format("dispatch {} {} {}", groups_x, groups_y, groups_z));
   g_dx_context->GetBreadcrumbs().End(cmdlist);
 
   // Compute and graphics state share the same pipeline object? :(
@@ -560,7 +599,13 @@ void Gfx::ExecuteCommandList(bool wait_for_completion)
     vertex_manager->RecordIndexCheck();
   if ((m_draw_mode & 64) != 0 && vertex_manager)
     vertex_manager->CopyIndicesToGPU();
-  g_dx_context->ExecuteCommandList(wait_for_completion || check_indices);
+  const bool check_canary = m_canary.IsActive();
+  const u64 command_list_number = g_dx_context->GetCurrentFenceValue();
+  if (check_canary)
+    m_canary.RecordResults(g_dx_context->GetCommandList());
+  g_dx_context->ExecuteCommandList(wait_for_completion || check_indices || check_canary);
+  if (check_canary)
+    m_canary.CheckResults(command_list_number);
   if (check_indices)
     vertex_manager->FinishIndexCheck();
   if ((m_draw_mode & 512) != 0 && vertex_manager)

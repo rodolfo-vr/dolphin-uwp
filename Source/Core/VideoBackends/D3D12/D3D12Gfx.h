@@ -5,6 +5,7 @@
 
 #include <d3d12.h>
 
+#include "VideoBackends/D3D12/DX12IndexCanary.h"
 #include "VideoBackends/D3D12/DescriptorAllocator.h"
 #include "VideoBackends/D3D12/DescriptorHeapManager.h"
 #include "VideoCommon/AbstractGfx.h"
@@ -79,6 +80,9 @@ public:
   // Completes the current render pass, executes the command buffer, and restores state ready for
   // next render. Use when you want to kick the current buffer to make room for new data.
   void ExecuteCommandList(bool wait_for_completion);
+
+  // For the report of XboxCanary
+  IndexCanary& GetCanary() { return m_canary; }
 
   // Setting constant buffer handles.
   void SetConstantBuffer(u32 index, D3D12_GPU_VIRTUAL_ADDRESS address);
@@ -182,6 +186,10 @@ private:
   } m_state;
   u32 m_dirty_bits = DirtyState_All;
   int m_draw_mode = 0;
+  void CheckIndexReading();
+  IndexCanary m_canary;
+  int m_canary_interval = 0;
+  int m_canary_draws = 0;
 
   // Texture tables of the current command list, see UpdateSRVDescriptorTable
   struct SRVTable

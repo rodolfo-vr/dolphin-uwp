@@ -191,6 +191,7 @@ extern const Info<int> GFX_HACK_XBOX_DRAW_MODE;
 extern const Info<int> GFX_HACK_XBOX_NEW_ADDRESSES;
 extern const Info<int> GFX_HACK_XBOX_INDEX_RING;
 extern const Info<int> GFX_HACK_XBOX_INDEX_ALIGN;
+extern const Info<int> GFX_HACK_XBOX_CANARY;
 extern const Info<int> GFX_HACK_XBOX_TRACE_DRAW;
 extern const Info<bool> GFX_HACK_XBOX_UPLOAD_FENCE;
 extern const Info<u32> GFX_HACK_MISSING_COLOR_VALUE;

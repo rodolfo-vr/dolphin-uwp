@@ -16,6 +16,8 @@ add_library(videod3d12
   DescriptorHeapManager.cpp
   DescriptorHeapManager.h
   DX12Breadcrumbs.cpp
+  DX12IndexCanary.cpp
+  DX12IndexCanary.h
   DX12Breadcrumbs.h
   DX12Context.cpp
   DX12Context.h

@@ -124,6 +124,9 @@ public:
   u32 GetStallCount() const { return m_stall_count; }
   Breadcrumbs& GetBreadcrumbs() { return m_breadcrumbs; }
 
+  bool SerializeRootSignature(const D3D12_ROOT_SIGNATURE_DESC& desc,
+                              ID3D12RootSignature** root_signature);
+
   // Waits for a specific fence.
   void WaitForFence(u64 fence);
 

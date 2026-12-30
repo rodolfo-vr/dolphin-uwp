@@ -3,6 +3,10 @@
 
 #include "VideoBackends/D3D12/DX12Texture.h"
 
+#include <utility>
+
+#include <fmt/format.h>
+
 #include "Common/Align.h"
 #include "Common/Assert.h"
 #include "Common/StringUtil.h"
@@ -18,6 +22,15 @@
 
 namespace DX12
 {
+
+// For the report of XboxCanary, see IndexCanary
+template <typename... Args>
+static void NoteCommand(fmt::format_string<Args...> format, Args&&... args)
+{
+  Gfx* const gfx = g_gfx ? Gfx::GetInstance() : nullptr;
+  if (gfx && gfx->GetCanary().IsActive())
+    gfx->GetCanary().Note(fmt::format(format, std::forward<Args>(args)...));
+}
 static D3D12_BOX RectangleToBox(const MathUtil::Rectangle<int>& rc)
 {
   return D3D12_BOX{static_cast<UINT>(rc.left),  static_cast<UINT>(rc.top),    0,
@@ -425,6 +438,9 @@ void DXTexture::Load(u32 level, u32 width, u32 height, u32 row_length, const u8*
   g_dx_context->GetBreadcrumbs().Begin(
       g_dx_context->GetCommandList(),
       {.what = "copy", .list = g_dx_context->GetCurrentFenceValue()});
+  NoteCommand("upload {} level {} {}x{} stride {} offset {:#x} format {}",
+              fmt::ptr(m_resource.Get()), level, aligned_width, aligned_height, upload_stride,
+              upload_buffer_offset, static_cast<int>(m_config.format));
   g_dx_context->GetCommandList()->CopyTextureRegion(&dst_loc, 0, 0, 0, &src_loc, &src_box);
   g_dx_context->GetBreadcrumbs().End(g_dx_context->GetCommandList());
 
@@ -479,6 +495,9 @@ bool DXTexture::LoadInSlices(u32 level, u32 layer, u32 width, u32 num_rows, u32 
         {{offset, D3DCommon::GetDXGIFormatForAbstractFormat(m_config.format, false), aligned_width,
           slice_height, 1, upload_stride}}};
     const D3D12_BOX src_box{0, 0, 0, aligned_width, slice_height, 1};
+    NoteCommand("upload slice {} level {} row {} {}x{} stride {} offset {:#x}",
+                fmt::ptr(m_resource.Get()), level, row, aligned_width, slice_height, upload_stride,
+                offset);
     g_dx_context->GetCommandList()->CopyTextureRegion(&dst_loc, 0, row * block_size, 0, &src_loc,
                                                       &src_box);
   }
@@ -508,6 +527,8 @@ void DXTexture::CopyRectangleFromTexture(const AbstractTexture* src,
   const D3D12_BOX src_box = RectangleToBox(src_rect);
   const D3D12_RESOURCE_STATES old_src_state = src_dxtex->m_state;
   src_dxtex->TransitionToState(D3D12_RESOURCE_STATE_COPY_SOURCE);
+  NoteCommand("copy {} to {} {}x{}", fmt::ptr(src_dxtex->m_resource.Get()),
+              fmt::ptr(m_resource.Get()), src_rect.GetWidth(), src_rect.GetHeight());
   TransitionToState(D3D12_RESOURCE_STATE_COPY_DEST);
 
   g_dx_context->GetBreadcrumbs().Begin(
@@ -528,6 +549,7 @@ void DXTexture::ResolveFromTexture(const AbstractTexture* src, const MathUtil::R
 
   D3D12_RESOURCE_STATES old_src_state = src_dxtex->m_state;
   src_dxtex->TransitionToState(D3D12_RESOURCE_STATE_RESOLVE_SOURCE);
+  NoteCommand("resolve {}x{}", rect.GetWidth(), rect.GetHeight());
   TransitionToState(D3D12_RESOURCE_STATE_RESOLVE_DEST);
 
   g_dx_context->GetBreadcrumbs().Begin(
@@ -554,6 +576,10 @@ void DXTexture::TransitionToState(D3D12_RESOURCE_STATES state) const
   if (m_state == state)
     return;
 
+  NoteCommand("transition {} {}x{} levels {} format {} flags {:#x}: {:#x} to {:#x}",
+              fmt::ptr(m_resource.Get()), m_config.width, m_config.height, m_config.levels,
+              static_cast<int>(m_config.format), m_config.flags, static_cast<u32>(m_state),
+              static_cast<u32>(state));
   ResourceBarrier(g_dx_context->GetCommandList(), m_resource.Get(), m_state, state);
   m_state = state;
 }
@@ -619,6 +645,8 @@ const D3D12_CPU_DESCRIPTOR_HANDLE* DXFramebuffer::GetIntRTVDescriptorArray() con
 void DXFramebuffer::Unbind()
 {
   static const D3D12_DISCARD_REGION dr = {0, nullptr, 0, 1};
+  NoteCommand("discard {}x{} colour {} depth {}", m_width, m_height, HasColorBuffer(),
+              HasDepthBuffer());
   if (HasColorBuffer())
   {
     g_dx_context->GetCommandList()->DiscardResource(
@@ -639,6 +667,7 @@ void DXFramebuffer::Unbind()
 void DXFramebuffer::ClearRenderTargets(const ClearColor& color_value,
                                        const D3D12_RECT* rectangle) const
 {
+  NoteCommand("clear colour {}x{} rectangle {}", m_width, m_height, rectangle != nullptr);
   for (auto render_target : m_render_targets_raw)
   {
     g_dx_context->GetBreadcrumbs().Begin(
@@ -652,6 +681,8 @@ void DXFramebuffer::ClearRenderTargets(const ClearColor& color_value,
 
 void DXFramebuffer::ClearDepth(float depth_value, const D3D12_RECT* rectangle) const
 {
+  NoteCommand("clear depth {}x{} value {} rectangle {}", m_width, m_height, depth_value,
+              rectangle != nullptr);
   if (HasDepthBuffer())
   {
     g_dx_context->GetBreadcrumbs().Begin(
@@ -846,6 +877,8 @@ void DXStagingTexture::CopyFromTexture(const AbstractTexture* src,
       src_tex->GetResource(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
       static_cast<UINT>(src_tex->CalcSubresource(src_level, src_layer))};
   const D3D12_BOX src_box = RectangleToBox(src_rect);
+  NoteCommand("staging copy {}x{} format {}", src_rect.GetWidth(), src_rect.GetHeight(),
+              static_cast<int>(m_config.format));
   g_dx_context->GetBreadcrumbs().Begin(
       g_dx_context->GetCommandList(),
       {.what = "copy", .list = g_dx_context->GetCurrentFenceValue()});
@@ -891,6 +924,8 @@ void DXStagingTexture::CopyToTexture(const MathUtil::Rectangle<int>& src_rect, A
        {D3DCommon::GetDXGIFormatForAbstractFormat(m_config.format, false), m_config.width,
         m_config.height, 1u, static_cast<UINT>(m_map_stride)}}};
   const D3D12_BOX src_box = RectangleToBox(src_rect);
+  NoteCommand("staging copy {}x{} format {}", src_rect.GetWidth(), src_rect.GetHeight(),
+              static_cast<int>(m_config.format));
   g_dx_context->GetBreadcrumbs().Begin(
       g_dx_context->GetCommandList(),
       {.what = "copy", .list = g_dx_context->GetCurrentFenceValue()});

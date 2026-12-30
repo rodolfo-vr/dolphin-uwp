@@ -243,6 +243,8 @@ const Info<int> GFX_HACK_XBOX_INDEX_RING{{System::GFX, "Hacks", "XboxIndexRing"}
 // hangs, in Eternal Darkness 1 to 3 seconds after loading a state with 1 (for comparisons: always
 // two bytes after a multiple of four), after 10 to 14 seconds with 4.
 const Info<int> GFX_HACK_XBOX_INDEX_ALIGN{{System::GFX, "Hacks", "XboxIndexAlign"}, 256};
+// D3D12: checks after every n-th draw whether the GPU still reads index lists correctly (slow)
+const Info<int> GFX_HACK_XBOX_CANARY{{System::GFX, "Hacks", "XboxCanary"}, 0};
 // With the command trace: number of a draw whose complete input is written to Logs/drawstate.bin
 const Info<int> GFX_HACK_XBOX_TRACE_DRAW{{System::GFX, "Hacks", "XboxTraceDraw"}, 0};
 // Store fence before command lists are submitted
