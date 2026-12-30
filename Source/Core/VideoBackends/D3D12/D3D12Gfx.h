@@ -81,6 +81,9 @@ public:
   // next render. Use when you want to kick the current buffer to make room for new data.
   void ExecuteCommandList(bool wait_for_completion);
 
+  // The vertices of the next draws are already in the order of the indices.
+  void SetDrawWithoutIndices(bool without) { m_draw_without_indices = without; }
+
   // For the report of XboxCanary
   IndexCanary& GetCanary() { return m_canary; }
 
@@ -190,6 +193,7 @@ private:
   IndexCanary m_canary;
   int m_canary_interval = 0;
   int m_canary_draws = 0;
+  bool m_draw_without_indices = false;
 
   // Texture tables of the current command list, see UpdateSRVDescriptorTable
   struct SRVTable

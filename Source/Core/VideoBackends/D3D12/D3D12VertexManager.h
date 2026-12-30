@@ -90,6 +90,8 @@ protected:
   static constexpr int INDEX_REMAP = 512;
   static constexpr int INDEX_FROM_MEMORY = 1024;
   static constexpr int INDEX_BARRIERS = 2048;
+  static constexpr int INDEX_32_BIT = 4096;
+  static constexpr int INDEX_NONE = 8192;
   u32 m_index_buffer_size = INDEX_STREAM_BUFFER_SIZE;
   u32 m_index_alignment = sizeof(u16);
   bool m_misalign_indices = false;

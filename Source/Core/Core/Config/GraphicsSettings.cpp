@@ -231,7 +231,8 @@ const Info<int> GFX_HACK_XBOX_STATE_DELAY{{System::GFX, "Hacks", "XboxStateDelay
 // memory before every command list, 128 keep the indices next to the vertices, no index buffer,
 // 256 take all streaming buffers from one large heap, 512 map the index buffer anew for every
 // command list, 1024 write the indices to normal memory first and copy them to the index buffer,
-// 2048 with 64: tell the GPU about the copy, it has to give up what it read there before
+// 2048 with 64: tell the GPU about the copy, it has to give up what it read there before,
+// 4096 indices of 32 bits, 8192 no indices at all, every triangle gets its own vertices
 const Info<int> GFX_HACK_XBOX_DRAW_MODE{{System::GFX, "Hacks", "XboxDrawMode"}, 0};
 // D3D12: every start gets the same GPU addresses, and the GPU of the console can fall back to the
 // memory that the previous process had there. GiB in which the addresses of a start are spread, 0: off

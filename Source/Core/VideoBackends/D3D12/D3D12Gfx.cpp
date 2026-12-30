@@ -438,6 +438,23 @@ void Gfx::DrawIndexed(u32 base_index, u32 num_indices, u32 base_vertex)
   if (!ApplyState())
     return;
 
+  if (m_draw_without_indices)
+  {
+    const u32 first_vertex = base_vertex + base_index;
+    if (UsesDynamicVertexLoader(m_current_pipeline))
+      g_dx_context->GetCommandList()->SetGraphicsRoot32BitConstant(
+          ROOT_PARAMETER_BASE_VERTEX_CONSTANT, first_vertex, 0);
+    TraceDraw("unindexed", first_vertex, num_indices, 0);
+    g_dx_context->GetCommandList()->DrawInstanced(num_indices, 1, first_vertex, 0);
+    g_dx_context->GetBreadcrumbs().End(g_dx_context->GetCommandList());
+    if (m_canary.IsActive())
+    {
+      m_canary.Note(fmt::format("unindexed first {} count {}", first_vertex, num_indices));
+      CheckIndexReading();
+    }
+    return;
+  }
+
   // DX12 is great and doesn't include the base vertex in SV_VertexID
   if (UsesDynamicVertexLoader(m_current_pipeline))
     g_dx_context->GetCommandList()->SetGraphicsRoot32BitConstant(

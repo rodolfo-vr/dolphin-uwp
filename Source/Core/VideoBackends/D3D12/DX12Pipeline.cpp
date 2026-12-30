@@ -7,6 +7,8 @@
 #include "Common/MsgHandler.h"
 #include "Common/XboxPerf.h"
 
+#include "Core/Config/GraphicsSettings.h"
+
 #include "VideoBackends/D3D12/Common.h"
 #include "VideoBackends/D3D12/DX12Context.h"
 #include "VideoBackends/D3D12/DX12Shader.h"
@@ -197,7 +199,9 @@ std::unique_ptr<DXPipeline> DXPipeline::Create(const AbstractPipelineConfig& con
   if (config.vertex_format)
     static_cast<const DXVertexFormat*>(config.vertex_format)->GetInputLayoutDesc(&desc.InputLayout);
   desc.IBStripCutValue = config.rasterization_state.primitive == PrimitiveType::TriangleStrip ?
-                             D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_0xFFFF :
+                             ((Config::Get(Config::GFX_HACK_XBOX_DRAW_MODE) & 4096) != 0 ?
+                                  D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_0xFFFFFFFF :
+                                  D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_0xFFFF) :
                              D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_DISABLED;
   desc.PrimitiveTopologyType = GetD3DTopologyType(config.rasterization_state);
   if (config.framebuffer_state.color_texture_format != AbstractTextureFormat::Undefined)

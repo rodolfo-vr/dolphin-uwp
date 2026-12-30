@@ -80,6 +80,8 @@ bool VertexManager::Initialize()
     m_misalign_indices = true;
     m_index_alignment = sizeof(u32);
   }
+  if ((m_draw_mode & INDEX_32_BIT) != 0)
+    m_index_alignment = std::max<u32>(m_index_alignment, sizeof(u32));
   if ((m_draw_mode & (INDEX_CHECK | INDEX_COPY)) != 0 && !CreateIndexCopyResources())
   {
     WARN_LOG_FMT(VIDEO, "No resources for the index check and copy");
@@ -471,12 +473,16 @@ void VertexManager::ResetBuffer(u32 vertex_stride)
 {
   // Attempt to allocate from buffers
   const bool with_vertices = (m_draw_mode & INDEX_WITH_VERTICES) != 0;
-  const bool from_memory = with_vertices || (m_draw_mode & INDEX_FROM_MEMORY) != 0;
+  const bool from_memory =
+      (m_draw_mode &
+       (INDEX_WITH_VERTICES | INDEX_FROM_MEMORY | INDEX_32_BIT | INDEX_NONE)) != 0;
+  const u32 index_space =
+      MAXIBUFFERSIZE * ((m_draw_mode & INDEX_32_BIT) != 0 ? sizeof(u32) : sizeof(u16));
   const u32 vertex_space =
       MAXVBUFFERSIZE + (with_vertices ? MAXIBUFFERSIZE * sizeof(u16) + 4096 : 0);
   bool has_vbuffer_allocation = m_vertex_stream_buffer.ReserveMemory(vertex_space, vertex_stride);
   bool has_ibuffer_allocation =
-      m_index_stream_buffer.ReserveMemory(MAXIBUFFERSIZE * sizeof(u16), m_index_alignment);
+      m_index_stream_buffer.ReserveMemory(index_space, m_index_alignment);
   if (!has_vbuffer_allocation || !has_ibuffer_allocation)
   {
     // Flush any pending commands first, so that we can wait on the fences
@@ -488,7 +494,7 @@ void VertexManager::ResetBuffer(u32 vertex_stride)
       has_vbuffer_allocation = m_vertex_stream_buffer.ReserveMemory(vertex_space, vertex_stride);
     if (!has_ibuffer_allocation)
       has_ibuffer_allocation =
-          m_index_stream_buffer.ReserveMemory(MAXIBUFFERSIZE * sizeof(u16), m_index_alignment);
+          m_index_stream_buffer.ReserveMemory(index_space, m_index_alignment);
 
     // If we still failed, that means the allocation was too large and will never succeed, so panic
     if (!has_vbuffer_allocation || !has_ibuffer_allocation)
@@ -519,6 +525,32 @@ void VertexManager::CommitBuffer(u32 num_vertices, u32 vertex_stride, u32 num_in
 
   // Every triangle gets its own vertices. They follow the shared ones, which nothing uses then.
   const u32 expanded_size = num_indices * vertex_stride;
+  // The same, but the draws do not use the indices either, see Gfx::DrawIndexed.
+  bool without_indices = false;
+  if ((m_draw_mode & INDEX_NONE) != 0 && vertex_stride != 0 && num_indices != 0 &&
+      !g_backend_info.bSupportsPrimitiveRestart)
+  {
+    const u16* const indices = m_cpu_index_buffer.data();
+    bool in_order = num_indices == num_vertices;
+    for (u32 i = 0; in_order && i < num_indices; ++i)
+      in_order = indices[i] == i;
+    if (in_order)
+    {
+      without_indices = true;
+    }
+    else if (vertex_data_size + expanded_size <= MAXVBUFFERSIZE)
+    {
+      const u8* const shared = m_vertex_stream_buffer.GetCurrentHostPointer();
+      u8* own = m_vertex_stream_buffer.GetCurrentHostPointer() + vertex_data_size;
+      for (u32 i = 0; i < num_indices; ++i, own += vertex_stride)
+        std::memcpy(own, shared + indices[i] * vertex_stride, vertex_stride);
+      *out_base_vertex += num_vertices;
+      vertex_data_size += expanded_size;
+      without_indices = true;
+    }
+  }
+  Gfx::GetInstance()->SetDrawWithoutIndices(without_indices);
+
   if ((m_draw_mode & 2) != 0 && (m_draw_mode & (INDEX_WITH_VERTICES | INDEX_FROM_MEMORY)) == 0 &&
       vertex_stride != 0 &&
       num_indices > num_vertices && num_indices < UINT16_MAX &&
@@ -548,9 +580,25 @@ void VertexManager::CommitBuffer(u32 num_vertices, u32 vertex_stride, u32 num_in
     m_vertex_stream_buffer.CommitMemory(index_offset + index_data_size -
                                         m_vertex_stream_buffer.GetCurrentOffset());
   }
+  else if (without_indices)
+  {
+    *out_base_index = 0;
+    m_vertex_stream_buffer.CommitMemory(vertex_data_size);
+  }
+  else if ((m_draw_mode & INDEX_32_BIT) != 0)
+  {
+    const u16* const source = m_cpu_index_buffer.data();
+    u32* const target = reinterpret_cast<u32*>(m_index_stream_buffer.GetCurrentHostPointer());
+    // The end of a strip is the largest number of the format.
+    for (u32 i = 0; i < num_indices; ++i)
+      target[i] = source[i] == UINT16_MAX ? UINT32_MAX : source[i];
+    *out_base_index = m_index_stream_buffer.GetCurrentOffset() / sizeof(u32);
+    m_vertex_stream_buffer.CommitMemory(vertex_data_size);
+    m_index_stream_buffer.CommitMemory(num_indices * sizeof(u32));
+  }
   else
   {
-    if ((m_draw_mode & INDEX_FROM_MEMORY) != 0)
+    if ((m_draw_mode & (INDEX_FROM_MEMORY | INDEX_NONE)) != 0)
     {
       std::memcpy(m_index_stream_buffer.GetCurrentHostPointer(), m_cpu_index_buffer.data(),
                   index_data_size);
@@ -572,7 +620,9 @@ void VertexManager::CommitBuffer(u32 num_vertices, u32 vertex_stride, u32 num_in
   Gfx::GetInstance()->SetIndexBuffer((m_draw_mode & INDEX_COPY) != 0 ?
                                          m_index_gpu_buffer->GetGPUVirtualAddress() :
                                          index_buffer.GetGPUPointer(),
-                                     index_buffer.GetSize(), DXGI_FORMAT_R16_UINT);
+                                     index_buffer.GetSize(),
+                                     (m_draw_mode & INDEX_32_BIT) != 0 ? DXGI_FORMAT_R32_UINT :
+                                                                         DXGI_FORMAT_R16_UINT);
 }
 
 void VertexManager::UploadUniforms()
