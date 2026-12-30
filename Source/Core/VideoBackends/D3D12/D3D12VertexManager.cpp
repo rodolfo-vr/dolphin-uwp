@@ -552,6 +552,13 @@ void VertexManager::ResetBuffer(u32 vertex_stride)
   m_base_buffer_pointer = m_vertex_stream_buffer.GetHostPointer();
   m_end_buffer_pointer = m_vertex_stream_buffer.GetCurrentHostPointer() + MAXVBUFFERSIZE;
   m_cur_buffer_pointer = m_vertex_stream_buffer.GetCurrentHostPointer();
+  // Without indices the vertices are put in order in CommitBuffer, from normal memory.
+  if ((m_draw_mode & INDEX_NONE) != 0)
+  {
+    m_base_buffer_pointer = m_cpu_vertex_buffer.data();
+    m_cur_buffer_pointer = m_base_buffer_pointer;
+    m_end_buffer_pointer = m_base_buffer_pointer + m_cpu_vertex_buffer.size() - 16;
+  }
   m_index_generator.Start(from_memory ? m_cpu_index_buffer.data() :
                                         reinterpret_cast<u16*>(
                                             m_index_stream_buffer.GetCurrentHostPointer()));
@@ -571,24 +578,24 @@ void VertexManager::CommitBuffer(u32 num_vertices, u32 vertex_stride, u32 num_in
   const u32 expanded_size = num_indices * vertex_stride;
   // The same, but the draws do not use the indices either, see Gfx::DrawIndexed.
   bool without_indices = false;
-  if ((m_draw_mode & INDEX_NONE) != 0 && vertex_stride != 0 && num_indices != 0 &&
-      !g_backend_info.bSupportsPrimitiveRestart)
+  if ((m_draw_mode & INDEX_NONE) != 0 && vertex_stride != 0)
   {
+    u8* const target = m_vertex_stream_buffer.GetCurrentHostPointer();
+    const u8* const loaded = m_cpu_vertex_buffer.data();
     const u16* const indices = m_cpu_index_buffer.data();
-    bool in_order = num_indices == num_vertices;
+    bool in_order = num_indices == 0 || num_indices == num_vertices;
     for (u32 i = 0; in_order && i < num_indices; ++i)
       in_order = indices[i] == i;
-    if (in_order)
+    if (!in_order && expanded_size + 16 <= MAXVBUFFERSIZE)
     {
+      CopyVertices(target, loaded, indices, num_indices, vertex_stride);
+      vertex_data_size = expanded_size;
       without_indices = true;
     }
-    else if (vertex_data_size + expanded_size + 16 <= MAXVBUFFERSIZE)
+    else
     {
-      u8* const shared = m_vertex_stream_buffer.GetCurrentHostPointer();
-      CopyVertices(shared + vertex_data_size, shared, indices, num_indices, vertex_stride);
-      *out_base_vertex += num_vertices;
-      vertex_data_size += expanded_size;
-      without_indices = true;
+      std::memcpy(target, loaded, vertex_data_size);
+      without_indices = in_order;
     }
   }
   Gfx::GetInstance()->SetDrawWithoutIndices(without_indices);
