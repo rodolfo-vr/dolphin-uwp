@@ -233,7 +233,10 @@ const Info<int> GFX_HACK_XBOX_STATE_DELAY{{System::GFX, "Hacks", "XboxStateDelay
 // command list, 1024 write the indices to normal memory first and copy them to the index buffer,
 // 2048 with 64: tell the GPU about the copy, it has to give up what it read there before,
 // 4096 indices of 32 bits, 8192 no indices at all, every triangle gets its own vertices
-const Info<int> GFX_HACK_XBOX_DRAW_MODE{{System::GFX, "Hacks", "XboxDrawMode"}, 0};
+// With 8192 the GPU of the Xbox One S is right. With index lists it joins wrong vertices in the first
+// minutes after a start: distorted pictures or a hang after loading a state in Eternal Darkness,
+// Sonic Adventure 2 and Wave Race. Direct3D 11 does not have the fault. 0: as in other versions
+const Info<int> GFX_HACK_XBOX_DRAW_MODE{{System::GFX, "Hacks", "XboxDrawMode"}, 8192};
 // D3D12: every start gets the same GPU addresses, and the GPU of the console can fall back to the
 // memory that the previous process had there. GiB in which the addresses of a start are spread, 0: off
 const Info<int> GFX_HACK_XBOX_NEW_ADDRESSES{{System::GFX, "Hacks", "XboxNewAddresses"}, 0};
