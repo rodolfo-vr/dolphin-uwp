@@ -238,9 +238,11 @@ const Info<int> GFX_HACK_XBOX_DRAW_MODE{{System::GFX, "Hacks", "XboxDrawMode"}, 
 const Info<int> GFX_HACK_XBOX_NEW_ADDRESSES{{System::GFX, "Hacks", "XboxNewAddresses"}, 0};
 // D3D12: MiB of the index buffer. It is written from the start again when it is full.
 const Info<int> GFX_HACK_XBOX_INDEX_RING{{System::GFX, "Hacks", "XboxIndexRing"}, 8};
-// D3D12: the indices of a draw start at a multiple of this number of bytes, a power of two. For
-// comparisons 1: always two bytes after a multiple of four
-const Info<int> GFX_HACK_XBOX_INDEX_ALIGN{{System::GFX, "Hacks", "XboxIndexAlign"}, 2};
+// D3D12: the indices of a draw start at a multiple of this number of bytes, a power of two. The GPU
+// of the Xbox One S loses count with lists that start elsewhere: it joins the wrong vertices and
+// hangs, in Eternal Darkness 1 to 3 seconds after loading a state with 1 (for comparisons: always
+// two bytes after a multiple of four), after 10 to 14 seconds with 4.
+const Info<int> GFX_HACK_XBOX_INDEX_ALIGN{{System::GFX, "Hacks", "XboxIndexAlign"}, 256};
 // With the command trace: number of a draw whose complete input is written to Logs/drawstate.bin
 const Info<int> GFX_HACK_XBOX_TRACE_DRAW{{System::GFX, "Hacks", "XboxTraceDraw"}, 0};
 // Store fence before command lists are submitted

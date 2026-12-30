@@ -3,6 +3,7 @@
 
 #include "VideoCommon/OnScreenUI.h"
 
+#include "Common/Align.h"
 #include "Common/CommonPaths.h"
 #include "Common/EnumMap.h"
 #include "Common/FileUtil.h"
@@ -31,8 +32,10 @@
 #include "VideoCommon/VertexManagerBase.h"
 #include "VideoCommon/VideoConfig.h"
 
+#include <algorithm>
 #include <inttypes.h>
 #include <mutex>
+#include <vector>
 
 #include <imgui.h>
 #include <implot.h>
@@ -232,16 +235,40 @@ void OnScreenUI::DrawImGui()
   g_gfx->SetSamplerState(0, RenderState::GetPointSamplerState());
   g_vertex_manager->UploadUtilityUniforms(&ubo, sizeof(ubo));
 
+  const u32 index_step =
+      static_cast<u32>(std::max(Config::Get(Config::GFX_HACK_XBOX_INDEX_ALIGN), 2)) / sizeof(u16);
+  std::vector<ImDrawIdx> aligned_indices;
   for (int i = 0; i < draw_data->CmdListsCount; i++)
   {
     const ImDrawList* cmdlist = draw_data->CmdLists[i];
     if (cmdlist->VtxBuffer.empty() || cmdlist->IdxBuffer.empty())
       return;
 
+    // Every command starts at an aligned index, too, see XboxIndexAlign.
+    const ImDrawIdx* indices = cmdlist->IdxBuffer.Data;
+    u32 num_indices = cmdlist->IdxBuffer.Size;
+    if (index_step > 1 && cmdlist->CmdBuffer.Size > 1)
+    {
+      aligned_indices.clear();
+      u32 source = 0;
+      for (const ImDrawCmd& cmd : cmdlist->CmdBuffer)
+      {
+        aligned_indices.resize(Common::AlignUp(aligned_indices.size(), size_t{index_step}));
+        if (cmd.UserCallback)
+          continue;
+        aligned_indices.insert(aligned_indices.end(), indices + source,
+                               indices + source + cmd.ElemCount);
+        source += cmd.ElemCount;
+      }
+      indices = aligned_indices.data();
+      num_indices = static_cast<u32>(aligned_indices.size());
+    }
+    const bool aligned = indices != cmdlist->IdxBuffer.Data;
+
     u32 base_vertex, base_index;
     g_vertex_manager->UploadUtilityVertices(cmdlist->VtxBuffer.Data, sizeof(ImDrawVert),
-                                            cmdlist->VtxBuffer.Size, cmdlist->IdxBuffer.Data,
-                                            cmdlist->IdxBuffer.Size, &base_vertex, &base_index);
+                                            cmdlist->VtxBuffer.Size, indices, num_indices,
+                                            &base_vertex, &base_index);
 
     for (const ImDrawCmd& cmd : cmdlist->CmdBuffer)
     {
@@ -258,7 +285,7 @@ void OnScreenUI::DrawImGui()
           g_gfx->GetCurrentFramebuffer()));
       g_gfx->SetTexture(0, reinterpret_cast<const AbstractTexture*>(cmd.GetTexID()));
       g_gfx->DrawIndexed(base_index, cmd.ElemCount, base_vertex);
-      base_index += cmd.ElemCount;
+      base_index += aligned ? Common::AlignUp(cmd.ElemCount, index_step) : cmd.ElemCount;
     }
   }
 
