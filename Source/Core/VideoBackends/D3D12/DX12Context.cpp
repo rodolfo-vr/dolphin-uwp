@@ -681,6 +681,30 @@ void DXContext::ReserveAddresses(u32 gib)
                  static_cast<int>(options.TiledResourcesTier));
 }
 
+ID3D12Heap* DXContext::AllocateStreamSpace(u32 size, u64* offset)
+{
+  constexpr u64 HEAP_SIZE = 192 * 1024 * 1024;
+  constexpr u64 ALIGNMENT = 2 * 1024 * 1024;
+  if (!m_stream_heap)
+  {
+    D3D12_HEAP_DESC desc = {};
+    desc.SizeInBytes = HEAP_SIZE;
+    desc.Properties.Type = D3D12_HEAP_TYPE_UPLOAD;
+    desc.Alignment = D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT;
+    desc.Flags = D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS;
+    const HRESULT hr = m_device->CreateHeap(&desc, IID_PPV_ARGS(&m_stream_heap));
+    NOTICE_LOG_FMT(VIDEO, "Heap of {} MiB for the streaming buffers: {}", HEAP_SIZE >> 20,
+                   DX12HRWrap(hr));
+    if (FAILED(hr))
+      return nullptr;
+  }
+  if (m_stream_heap_used + size > HEAP_SIZE)
+    return nullptr;
+  *offset = m_stream_heap_used;
+  m_stream_heap_used = (m_stream_heap_used + size + ALIGNMENT - 1) & ~(ALIGNMENT - 1);
+  return m_stream_heap.Get();
+}
+
 void DXContext::UpdateMemoryUsage()
 {
   if (!m_memory_adapter || ++m_memory_usage_countdown % 64 != 0)

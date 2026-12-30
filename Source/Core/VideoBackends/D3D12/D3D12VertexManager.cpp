@@ -10,7 +10,10 @@
 #include <fmt/format.h>
 
 #include "Common/Align.h"
+#include "Common/CommonPaths.h"
 #include "Common/CommonTypes.h"
+#include "Common/FileUtil.h"
+#include "Common/IOFile.h"
 #include "Common/Logging/Log.h"
 #include "Common/MsgHandler.h"
 
@@ -177,6 +180,14 @@ void VertexManager::RecordIndexCheck()
 {
   if ((m_draw_mode & INDEX_CHECK) == 0)
     return;
+  // After the first difference the whole buffer, for a comparison outside of the console
+  if (m_index_mismatches != 0)
+  {
+    g_dx_context->GetCommandList()->CopyBufferRegion(m_index_readback.Get(), 0,
+                                                     m_index_stream_buffer.GetBuffer(), 0,
+                                                     INDEX_STREAM_BUFFER_SIZE);
+    return;
+  }
   for (const auto& [offset, size] : m_index_ranges)
   {
     g_dx_context->GetCommandList()->CopyBufferRegion(m_index_readback.Get(), offset,
@@ -213,6 +224,17 @@ void VertexManager::FinishIndexCheck()
   if ((m_draw_mode & INDEX_CHECK) == 0)
     return;
   ++m_index_checks;
+  if (m_index_mismatches != 0 && !m_index_dumped)
+  {
+    m_index_dumped = true;
+    const std::string directory = File::GetUserPath(D_LOGS_IDX);
+    File::IOFile(directory + "index-gpu.bin", "wb")
+        .WriteBytes(m_index_readback_pointer, INDEX_STREAM_BUFFER_SIZE);
+    File::IOFile(directory + "index-cpu.bin", "wb")
+        .WriteBytes(m_index_shadow.data(), INDEX_STREAM_BUFFER_SIZE);
+    NOTICE_LOG_FMT(VIDEO, "INDEXCHECK {}: whole buffer written, offset {:#x}", m_index_checks,
+                   m_index_stream_buffer.GetCurrentOffset());
+  }
   for (const auto& [offset, size] : m_index_ranges)
   {
     const u8* const seen = m_index_readback_pointer + offset;

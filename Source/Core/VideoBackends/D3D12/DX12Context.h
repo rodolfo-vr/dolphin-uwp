@@ -127,6 +127,9 @@ public:
   // Waits for a specific fence.
   void WaitForFence(u64 fence);
 
+  // Space for a buffer in the common heap of the streaming buffers, nullptr when there is none.
+  ID3D12Heap* AllocateStreamSpace(u32 size, u64* offset);
+
   // Defers destruction of a D3D resource (associates it with the current list).
   void DeferResourceDestruction(ID3D12Resource* resource);
 
@@ -185,6 +188,8 @@ private:
   ComPtr<ID3D12Device> m_device;
   ComPtr<ID3D12Resource> m_address_spacer;
   ComPtr<ID3D12Resource> m_address_range;
+  ComPtr<ID3D12Heap> m_stream_heap;
+  u64 m_stream_heap_used = 0;
   ComPtr<ID3D12CommandQueue> m_command_queue;
 
   ComPtr<ID3D12Fence> m_fence = nullptr;

@@ -59,9 +59,24 @@ bool StreamBuffer::AllocateBuffer(u32 size)
                                              D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
                                              D3D12_RESOURCE_FLAG_NONE};
 
-  HRESULT hr = g_dx_context->GetDevice()->CreateCommittedResource(
-      &heap_properties, D3D12_HEAP_FLAG_NONE, &resource_desc, D3D12_RESOURCE_STATE_GENERIC_READ,
-      nullptr, IID_PPV_ARGS(&m_buffer));
+  HRESULT hr = E_FAIL;
+  if ((Config::Get(Config::GFX_HACK_XBOX_DRAW_MODE) & 256) != 0 &&
+      size >= D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT)
+  {
+    u64 offset = 0;
+    if (ID3D12Heap* const heap = g_dx_context->AllocateStreamSpace(size, &offset))
+    {
+      hr = g_dx_context->GetDevice()->CreatePlacedResource(heap, offset, &resource_desc,
+                                                           D3D12_RESOURCE_STATE_GENERIC_READ,
+                                                           nullptr, IID_PPV_ARGS(&m_buffer));
+    }
+  }
+  if (FAILED(hr))
+  {
+    hr = g_dx_context->GetDevice()->CreateCommittedResource(
+        &heap_properties, D3D12_HEAP_FLAG_NONE, &resource_desc, D3D12_RESOURCE_STATE_GENERIC_READ,
+        nullptr, IID_PPV_ARGS(&m_buffer));
+  }
   ASSERT_MSG(VIDEO, SUCCEEDED(hr), "Failed to allocate buffer of size {}: {}", size,
              DX12HRWrap(hr));
   if (FAILED(hr))

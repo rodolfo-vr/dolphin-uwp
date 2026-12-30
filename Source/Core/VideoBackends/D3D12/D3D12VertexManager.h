@@ -105,6 +105,7 @@ protected:
   size_t m_next_copy_list = 0;
   u32 m_index_mismatches = 0;
   u32 m_index_checks = 0;
+  bool m_index_dumped = false;
 };
 
 }  // namespace DX12
