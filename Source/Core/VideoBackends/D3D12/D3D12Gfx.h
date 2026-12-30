@@ -181,6 +181,7 @@ private:
     bool using_integer_rtv = false;
   } m_state;
   u32 m_dirty_bits = DirtyState_All;
+  int m_draw_mode = 0;
 
   // Texture tables of the current command list, see UpdateSRVDescriptorTable
   struct SRVTable

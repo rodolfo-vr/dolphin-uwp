@@ -40,6 +40,7 @@ Gfx::Gfx(std::unique_ptr<SwapChain> swap_chain, float backbuffer_scale)
     : m_backbuffer_scale(backbuffer_scale), m_swap_chain(std::move(swap_chain))
 {
   m_state.root_signature = g_dx_context->GetGXRootSignature();
+  m_draw_mode = Config::Get(Config::GFX_HACK_XBOX_DRAW_MODE);
   m_reuse_srv_tables = (Config::Get(Config::GFX_HACK_XBOX_UPLOAD_HEAP) &
                         StreamBuffer::XBOX_NO_TABLE_CACHE) == 0;
 
@@ -411,7 +412,26 @@ void Gfx::DrawIndexed(u32 base_index, u32 num_indices, u32 base_vertex)
     g_dx_context->GetCommandList()->SetGraphicsRoot32BitConstant(
         ROOT_PARAMETER_BASE_VERTEX_CONSTANT, base_vertex, 0);
   TraceDraw("indexed", base_index, num_indices, base_vertex);
-  g_dx_context->GetCommandList()->DrawIndexedInstanced(num_indices, 1, base_index, base_vertex, 0);
+  auto* const cmdlist = g_dx_context->GetCommandList();
+  if ((m_draw_mode & 16) != 0 && m_state.vertex_buffer.StrideInBytes != 0 &&
+      !UsesDynamicVertexLoader(m_current_pipeline))
+  {
+    D3D12_VERTEX_BUFFER_VIEW vertices = m_state.vertex_buffer;
+    const u32 vertex_offset = base_vertex * vertices.StrideInBytes;
+    vertices.BufferLocation += vertex_offset;
+    vertices.SizeInBytes -= vertex_offset;
+    D3D12_INDEX_BUFFER_VIEW indices = m_state.index_buffer;
+    indices.BufferLocation += base_index * sizeof(u16);
+    indices.SizeInBytes = num_indices * sizeof(u16);
+    cmdlist->IASetVertexBuffers(0, 1, &vertices);
+    cmdlist->IASetIndexBuffer(&indices);
+    cmdlist->DrawIndexedInstanced(num_indices, 1, 0, 0, 0);
+    m_dirty_bits |= DirtyState_VertexBuffer | DirtyState_IndexBuffer;
+  }
+  else
+  {
+    cmdlist->DrawIndexedInstanced(num_indices, 1, base_index, base_vertex, 0);
+  }
   g_dx_context->GetBreadcrumbs().End(g_dx_context->GetCommandList());
 }
 
@@ -619,8 +639,16 @@ bool Gfx::ApplyState()
 
   auto* const cmdlist = g_dx_context->GetCommandList();
   auto* const pipeline = static_cast<const DXPipeline*>(m_current_pipeline);
-  if (dirty_bits & DirtyState_Pipeline)
+  if ((dirty_bits & DirtyState_Pipeline) || (m_draw_mode & 4) != 0)
+  {
+    if ((m_draw_mode & 8) != 0)
+    {
+      D3D12_RESOURCE_BARRIER barrier = {};
+      barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+      cmdlist->ResourceBarrier(1, &barrier);
+    }
     cmdlist->SetPipelineState(pipeline->GetPipeline());
+  }
 
   if (dirty_bits & DirtyState_Framebuffer)
     BindFramebuffer(static_cast<DXFramebuffer*>(m_current_framebuffer));
@@ -637,7 +665,9 @@ bool Gfx::ApplyState()
   if (dirty_bits & DirtyState_IndexBuffer)
     cmdlist->IASetIndexBuffer(&m_state.index_buffer);
 
-  if (dirty_bits & DirtyState_PrimitiveTopology)
+  if ((m_draw_mode & 1) != 0)
+    cmdlist->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_LINELIST);
+  if ((dirty_bits & DirtyState_PrimitiveTopology) || (m_draw_mode & 1) != 0)
     cmdlist->IASetPrimitiveTopology(m_state.primitive_topology);
 
   if (dirty_bits & DirtyState_SRV_Descriptor)

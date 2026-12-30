@@ -224,6 +224,10 @@ const Info<int> GFX_HACK_XBOX_PLAIN_TARGETS{{System::GFX, "Hacks", "XboxPlainTar
 // Seconds a game has to run before a state is loaded, for games that hang the GPU when it is
 // loaded right after the start. An earlier request is kept until then.
 const Info<int> GFX_HACK_XBOX_STATE_DELAY{{System::GFX, "Hacks", "XboxStateDelay"}, 0};
+// D3D12, bits: ways around the GPU no longer sharing vertices between triangles. 1 set the topology
+// anew for every draw, 2 give every triangle its own vertices, 4 set the pipeline anew for every
+// draw, 8 let the GPU finish before every change of the pipeline, 16 own buffer views per draw
+const Info<int> GFX_HACK_XBOX_DRAW_MODE{{System::GFX, "Hacks", "XboxDrawMode"}, 0};
 // With the command trace: number of a draw whose complete input is written to Logs/drawstate.bin
 const Info<int> GFX_HACK_XBOX_TRACE_DRAW{{System::GFX, "Hacks", "XboxTraceDraw"}, 0};
 // Store fence before command lists are submitted

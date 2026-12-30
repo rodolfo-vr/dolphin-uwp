@@ -166,12 +166,31 @@ void VertexManager::ResetBuffer(u32 vertex_stride)
 void VertexManager::CommitBuffer(u32 num_vertices, u32 vertex_stride, u32 num_indices,
                                  u32* out_base_vertex, u32* out_base_index)
 {
-  const u32 vertex_data_size = num_vertices * vertex_stride;
+  u32 vertex_data_size = num_vertices * vertex_stride;
   const u32 index_data_size = num_indices * sizeof(u16);
 
   *out_base_vertex =
       vertex_stride > 0 ? (m_vertex_stream_buffer.GetCurrentOffset() / vertex_stride) : 0;
   *out_base_index = m_index_stream_buffer.GetCurrentOffset() / sizeof(u16);
+
+  // Every triangle gets its own vertices. They follow the shared ones, which nothing uses then.
+  const u32 expanded_size = num_indices * vertex_stride;
+  if ((Config::Get(Config::GFX_HACK_XBOX_DRAW_MODE) & 2) != 0 && vertex_stride != 0 &&
+      num_indices > num_vertices && num_indices < UINT16_MAX &&
+      !g_backend_info.bSupportsPrimitiveRestart &&
+      vertex_data_size + expanded_size <= MAXVBUFFERSIZE)
+  {
+    const u8* const shared = m_vertex_stream_buffer.GetCurrentHostPointer();
+    u8* own = m_vertex_stream_buffer.GetCurrentHostPointer() + vertex_data_size;
+    u16* const indices = reinterpret_cast<u16*>(m_index_stream_buffer.GetCurrentHostPointer());
+    for (u32 i = 0; i < num_indices; ++i, own += vertex_stride)
+    {
+      std::memcpy(own, shared + indices[i] * vertex_stride, vertex_stride);
+      indices[i] = static_cast<u16>(i);
+    }
+    *out_base_vertex += num_vertices;
+    vertex_data_size += expanded_size;
+  }
 
   m_vertex_stream_buffer.CommitMemory(vertex_data_size);
   m_index_stream_buffer.CommitMemory(index_data_size);
