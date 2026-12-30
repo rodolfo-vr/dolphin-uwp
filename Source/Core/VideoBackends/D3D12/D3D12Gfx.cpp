@@ -563,6 +563,8 @@ void Gfx::ExecuteCommandList(bool wait_for_completion)
   g_dx_context->ExecuteCommandList(wait_for_completion || check_indices);
   if (check_indices)
     vertex_manager->FinishIndexCheck();
+  if ((m_draw_mode & 512) != 0 && vertex_manager)
+    vertex_manager->RemapIndices();
   m_dirty_bits = DirtyState_All;
 }
 

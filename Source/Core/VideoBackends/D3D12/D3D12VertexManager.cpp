@@ -4,8 +4,19 @@
 #include "VideoBackends/D3D12/D3D12VertexManager.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 #include <string>
+#include <thread>
+
+#ifdef _WIN32
+#include <windows.h>
+
+#include <psapi.h>
+#endif
+#ifdef _M_X86_64
+#include <emmintrin.h>
+#endif
 
 #include <fmt/format.h>
 
@@ -129,6 +140,17 @@ bool VertexManager::CreateIndexCopyResources()
     }
     m_index_readback_pointer = static_cast<const u8*>(pointer);
     m_index_shadow.resize(INDEX_STREAM_BUFFER_SIZE);
+    if (FAILED(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,
+                                              IID_PPV_ARGS(&m_check_allocator))) ||
+        FAILED(device->CreateCommandList(1, D3D12_COMMAND_LIST_TYPE_DIRECT,
+                                         m_check_allocator.Get(), nullptr,
+                                         IID_PPV_ARGS(&m_check_list))) ||
+        FAILED(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_check_fence))))
+    {
+      return false;
+    }
+    m_check_list->Close();
+    LogMemoryState("at the start");
   }
 
   if ((m_draw_mode & INDEX_COPY) != 0)
@@ -174,6 +196,75 @@ void VertexManager::AddIndexRange(u32 offset, u32 size)
   {
     m_index_ranges.emplace_back(offset, size);
   }
+}
+
+void VertexManager::LogMemoryState(const char* when)
+{
+#ifdef _WIN32
+  const auto describe = [](const StreamBuffer& buffer, u32 offset) {
+    MEMORY_BASIC_INFORMATION info = {};
+    VirtualQuery(buffer.GetHostPointer() + offset, &info, sizeof(info));
+    return fmt::format("base {} region {:#x} state {:#x} protect {:#x} type {:#x}", info.BaseAddress,
+                       info.RegionSize, info.State, info.Protect, info.Type);
+  };
+  PROCESS_MEMORY_COUNTERS counters = {};
+  K32GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof(counters));
+  NOTICE_LOG_FMT(VIDEO,
+                 "MEMORY {}: page faults {}, working set {} MiB (peak {}), committed {} MiB\n  "
+                 "index {}\n  vertex {}\n  uniform {}",
+                 when, counters.PageFaultCount, counters.WorkingSetSize >> 20,
+                 counters.PeakWorkingSetSize >> 20, counters.PagefileUsage >> 20,
+                 describe(m_index_stream_buffer, m_index_stream_buffer.GetCurrentOffset() & ~3u),
+                 describe(m_vertex_stream_buffer, 0), describe(m_uniform_stream_buffer, 0));
+#endif
+}
+
+u32 VertexManager::CountWrongIndices(u32 offset, u32 size)
+{
+  m_check_allocator->Reset();
+  m_check_list->Reset(m_check_allocator.Get(), nullptr);
+  m_check_list->CopyBufferRegion(m_index_readback.Get(), offset, m_index_stream_buffer.GetBuffer(),
+                                 offset, size);
+  m_check_list->Close();
+  ID3D12CommandList* const lists[] = {m_check_list.Get()};
+  g_dx_context->GetCommandQueue()->ExecuteCommandLists(1, lists);
+  g_dx_context->GetCommandQueue()->Signal(m_check_fence.Get(), ++m_check_fence_value);
+  // Without an event the call returns when the fence is reached.
+  m_check_fence->SetEventOnCompletion(m_check_fence_value, nullptr);
+  u32 wrong = 0;
+  for (u32 i = 0; i < size; ++i)
+    wrong += m_index_readback_pointer[offset + i] != m_index_shadow[offset + i];
+  return wrong;
+}
+
+void VertexManager::ExamineIndexBuffer(u32 offset, u32 size)
+{
+  LogMemoryState("at the difference");
+  u8* const host = m_index_stream_buffer.GetHostPointer() + offset;
+  const u32 again = CountWrongIndices(offset, size);
+  std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  const u32 later = CountWrongIndices(offset, size);
+#ifdef _M_X86_64
+  for (u32 i = 0; i < size; i += 64)
+    _mm_clflush(host + i);
+  _mm_mfence();
+#endif
+  const u32 flushed = CountWrongIndices(offset, size);
+  std::memcpy(host, m_index_shadow.data() + offset, size);
+#ifdef _M_X86_64
+  _mm_mfence();
+#endif
+  const u32 rewritten = CountWrongIndices(offset, size);
+  const bool same = m_index_stream_buffer.Remap();
+  const u32 remapped = CountWrongIndices(offset, size);
+  std::memcpy(m_index_stream_buffer.GetHostPointer() + offset, m_index_shadow.data() + offset,
+              size);
+  const u32 remapped_rewritten = CountWrongIndices(offset, size);
+  NOTICE_LOG_FMT(VIDEO,
+                 "EXAMINE part {:#x} size {:#x}: wrong bytes again {}, 20 ms later {}, cache lines "
+                 "flushed {}, written again {}, mapped anew {} (same address {}), and written {}",
+                 offset, size, again, later, flushed, rewritten, remapped, same,
+                 remapped_rewritten);
 }
 
 void VertexManager::RecordIndexCheck()
@@ -224,6 +315,16 @@ void VertexManager::FinishIndexCheck()
   if ((m_draw_mode & INDEX_CHECK) == 0)
     return;
   ++m_index_checks;
+#ifdef _WIN32
+  PROCESS_MEMORY_COUNTERS counters = {};
+  K32GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof(counters));
+  if (counters.PageFaultCount - m_page_faults > 300)
+  {
+    NOTICE_LOG_FMT(VIDEO, "INDEXCHECK {}: {} page faults, working set {} MiB", m_index_checks,
+                   counters.PageFaultCount - m_page_faults, counters.WorkingSetSize >> 20);
+  }
+  m_page_faults = counters.PageFaultCount;
+#endif
   if (m_index_mismatches != 0 && !m_index_dumped)
   {
     m_index_dumped = true;
@@ -272,6 +373,8 @@ void VertexManager::FinishIndexCheck()
                  "{}\n  written{}\n  GPU    {}\n  host   {}",
                  m_index_checks, offset, size, wrong, offset + first, wrong_host, text(written),
                  text(seen), text(host));
+    if (m_index_mismatches == 1)
+      ExamineIndexBuffer(offset, size);
   }
   if (m_index_checks % 512 == 0)
   {
@@ -330,6 +433,7 @@ void VertexManager::ResetBuffer(u32 vertex_stride)
 {
   // Attempt to allocate from buffers
   const bool with_vertices = (m_draw_mode & INDEX_WITH_VERTICES) != 0;
+  const bool from_memory = with_vertices || (m_draw_mode & INDEX_FROM_MEMORY) != 0;
   const u32 vertex_space =
       MAXVBUFFERSIZE + (with_vertices ? MAXIBUFFERSIZE * sizeof(u16) + sizeof(u32) : 0);
   bool has_vbuffer_allocation = m_vertex_stream_buffer.ReserveMemory(vertex_space, vertex_stride);
@@ -357,9 +461,9 @@ void VertexManager::ResetBuffer(u32 vertex_stride)
   m_base_buffer_pointer = m_vertex_stream_buffer.GetHostPointer();
   m_end_buffer_pointer = m_vertex_stream_buffer.GetCurrentHostPointer() + MAXVBUFFERSIZE;
   m_cur_buffer_pointer = m_vertex_stream_buffer.GetCurrentHostPointer();
-  m_index_generator.Start(with_vertices ? m_cpu_index_buffer.data() :
-                                          reinterpret_cast<u16*>(
-                                              m_index_stream_buffer.GetCurrentHostPointer()));
+  m_index_generator.Start(from_memory ? m_cpu_index_buffer.data() :
+                                        reinterpret_cast<u16*>(
+                                            m_index_stream_buffer.GetCurrentHostPointer()));
 }
 
 void VertexManager::CommitBuffer(u32 num_vertices, u32 vertex_stride, u32 num_indices,
@@ -374,7 +478,8 @@ void VertexManager::CommitBuffer(u32 num_vertices, u32 vertex_stride, u32 num_in
 
   // Every triangle gets its own vertices. They follow the shared ones, which nothing uses then.
   const u32 expanded_size = num_indices * vertex_stride;
-  if ((m_draw_mode & 2) != 0 && (m_draw_mode & INDEX_WITH_VERTICES) == 0 && vertex_stride != 0 &&
+  if ((m_draw_mode & 2) != 0 && (m_draw_mode & (INDEX_WITH_VERTICES | INDEX_FROM_MEMORY)) == 0 &&
+      vertex_stride != 0 &&
       num_indices > num_vertices && num_indices < UINT16_MAX &&
       !g_backend_info.bSupportsPrimitiveRestart &&
       vertex_data_size + expanded_size <= MAXVBUFFERSIZE)
@@ -403,6 +508,11 @@ void VertexManager::CommitBuffer(u32 num_vertices, u32 vertex_stride, u32 num_in
   }
   else
   {
+    if ((m_draw_mode & INDEX_FROM_MEMORY) != 0)
+    {
+      std::memcpy(m_index_stream_buffer.GetCurrentHostPointer(), m_cpu_index_buffer.data(),
+                  index_data_size);
+    }
     if ((m_draw_mode & (INDEX_CHECK | INDEX_COPY)) != 0)
       AddIndexRange(m_index_stream_buffer.GetCurrentOffset(), index_data_size);
     m_vertex_stream_buffer.CommitMemory(vertex_data_size);

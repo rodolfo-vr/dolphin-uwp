@@ -172,6 +172,17 @@ void StreamBuffer::WarmUp()
                  DX12HRWrap(device->GetDeviceRemovedReason()));
 }
 
+bool StreamBuffer::Remap()
+{
+  const u8* const old_host_pointer = m_host_pointer;
+  const D3D12_RANGE written_range = {0, m_size};
+  m_buffer->Unmap(0, &written_range);
+  static const D3D12_RANGE read_range = {};
+  const HRESULT hr = m_buffer->Map(0, &read_range, reinterpret_cast<void**>(&m_host_pointer));
+  ASSERT_MSG(VIDEO, SUCCEEDED(hr), "Failed to map buffer again: {}", DX12HRWrap(hr));
+  return m_host_pointer == old_host_pointer;
+}
+
 bool StreamBuffer::Recreate()
 {
   ID3D12Resource* const old_buffer = m_buffer;

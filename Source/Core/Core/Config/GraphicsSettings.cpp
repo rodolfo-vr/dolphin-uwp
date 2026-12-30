@@ -229,7 +229,8 @@ const Info<int> GFX_HACK_XBOX_STATE_DELAY{{System::GFX, "Hacks", "XboxStateDelay
 // draw, 8 let the GPU finish before every change of the pipeline, 16 own buffer views per draw,
 // 32 compare the indices that the GPU sees with the written ones (slow), 64 copy the indices to GPU
 // memory before every command list, 128 keep the indices next to the vertices, no index buffer,
-// 256 take all streaming buffers from one large heap
+// 256 take all streaming buffers from one large heap, 512 map the index buffer anew for every
+// command list, 1024 write the indices to normal memory first and copy them to the index buffer
 const Info<int> GFX_HACK_XBOX_DRAW_MODE{{System::GFX, "Hacks", "XboxDrawMode"}, 0};
 // D3D12: every start gets the same GPU addresses, and the GPU of the console can fall back to the
 // memory that the previous process had there. GiB in which the addresses of a start are spread, 0: off

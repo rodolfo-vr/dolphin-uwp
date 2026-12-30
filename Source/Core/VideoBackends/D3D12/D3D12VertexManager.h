@@ -35,6 +35,7 @@ public:
   void RecordIndexCheck();
   void CopyIndicesToGPU();
   void FinishIndexCheck();
+  void RemapIndices() { m_index_stream_buffer.Remap(); }
 
   void UploadUtilityUniforms(const void* uniforms, u32 uniforms_size) override;
   bool UploadTexelBuffer(const void* data, u32 data_size, TexelBufferFormat format,
@@ -86,6 +87,12 @@ protected:
   static constexpr int INDEX_CHECK = 32;
   static constexpr int INDEX_COPY = 64;
   static constexpr int INDEX_WITH_VERTICES = 128;
+  static constexpr int INDEX_REMAP = 512;
+  static constexpr int INDEX_FROM_MEMORY = 1024;
+  // At the first difference: what makes the written indices visible to the GPU again?
+  void ExamineIndexBuffer(u32 offset, u32 size);
+  u32 CountWrongIndices(u32 offset, u32 size);
+  void LogMemoryState(const char* when);
   bool CreateIndexCopyResources();
   void AddIndexRange(u32 offset, u32 size);
   int m_draw_mode = 0;
@@ -106,6 +113,11 @@ protected:
   u32 m_index_mismatches = 0;
   u32 m_index_checks = 0;
   bool m_index_dumped = false;
+  ComPtr<ID3D12CommandAllocator> m_check_allocator;
+  ComPtr<ID3D12GraphicsCommandList> m_check_list;
+  ComPtr<ID3D12Fence> m_check_fence;
+  u64 m_check_fence_value = 0;
+  u32 m_page_faults = 0;
 };
 
 }  // namespace DX12

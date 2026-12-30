@@ -51,6 +51,9 @@ public:
   // Replaces the buffer by a new one. The old one is released when the GPU is done with it.
   bool Recreate();
 
+  // Ends the access of the CPU to the buffer and starts it again. True when the address is the same.
+  bool Remap();
+
 private:
   int m_xbox_flags = 0;
   u64 m_last_reserve_fence = 0;
