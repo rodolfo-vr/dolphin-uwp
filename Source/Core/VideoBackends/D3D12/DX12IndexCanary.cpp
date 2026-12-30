@@ -15,7 +15,7 @@
 #include "Common/Logging/Log.h"
 
 #include "VideoBackends/D3D12/DX12Context.h"
-#include "VideoBackends/D3DCommon/Shader.h"
+#include "VideoBackends/D3DCommon/D3DCommon.h"
 
 namespace DX12
 {
@@ -64,14 +64,22 @@ bool IndexCanary::Create()
   if (!g_dx_context->SerializeRootSignature(root_desc, &m_root_signature))
     return false;
 
-  const auto shader = D3DCommon::Shader::CompileShader(D3D_FEATURE_LEVEL_11_1, ShaderStage::Vertex,
-                                                       SHADER, nullptr);
-  if (!shader)
+  // The compiler of the games' shaders translates GLSL and knows no buffers written by vertices.
+  ComPtr<ID3DBlob> shader;
+  ComPtr<ID3DBlob> errors;
+  const HRESULT compiled =
+      D3DCommon::d3d_compile(SHADER, sizeof(SHADER) - 1, nullptr, nullptr, nullptr, "main",
+                             "vs_5_0", 0, 0, &shader, &errors);
+  if (FAILED(compiled))
+  {
+    WARN_LOG_FMT(VIDEO, "CANARY shader: {}",
+                 errors ? static_cast<const char*>(errors->GetBufferPointer()) : "no message");
     return false;
+  }
 
   D3D12_GRAPHICS_PIPELINE_STATE_DESC desc = {};
   desc.pRootSignature = m_root_signature.Get();
-  desc.VS = {shader->data(), shader->size()};
+  desc.VS = {shader->GetBufferPointer(), shader->GetBufferSize()};
   desc.SampleMask = 0xffffffff;
   desc.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
   desc.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
