@@ -230,6 +230,9 @@ const Info<int> GFX_HACK_XBOX_STATE_DELAY{{System::GFX, "Hacks", "XboxStateDelay
 // 32 compare the indices that the GPU sees with the written ones (slow), 64 copy the indices to GPU
 // memory before every command list, 128 keep the indices next to the vertices, no index buffer
 const Info<int> GFX_HACK_XBOX_DRAW_MODE{{System::GFX, "Hacks", "XboxDrawMode"}, 0};
+// D3D12: every start gets the same GPU addresses, and the GPU of the console can fall back to the
+// memory that the previous process had there. GiB in which the addresses of a start are spread, 0: off
+const Info<int> GFX_HACK_XBOX_NEW_ADDRESSES{{System::GFX, "Hacks", "XboxNewAddresses"}, 0};
 // With the command trace: number of a draw whose complete input is written to Logs/drawstate.bin
 const Info<int> GFX_HACK_XBOX_TRACE_DRAW{{System::GFX, "Hacks", "XboxTraceDraw"}, 0};
 // Store fence before command lists are submitted

@@ -171,6 +171,8 @@ bool DXContext::CreateGlobalResources()
 {
   if (Config::Get(Config::GFX_HACK_XBOX_UPLOAD_HEAP) & StreamBuffer::XBOX_MOVE_ADDRESSES)
     g_dx_context->MoveAddresses();
+  if (const int gib = Config::Get(Config::GFX_HACK_XBOX_NEW_ADDRESSES); gib > 1)
+    g_dx_context->ReserveAddresses(static_cast<u32>(gib));
 
   return g_dx_context->CreateDescriptorHeaps() && g_dx_context->CreateRootSignatures() &&
          g_dx_context->CreateTextureUploadBuffer() && g_dx_context->CreateCommandLists();
@@ -636,6 +638,47 @@ void DXContext::MoveAddresses()
       &heap_properties, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
       IID_PPV_ARGS(&m_address_spacer));
   NOTICE_LOG_FMT(VIDEO, "Address spacer of {} MiB: {}", size >> 20, DX12HRWrap(hr));
+}
+
+// A reserved buffer takes up addresses, but no memory. What is created later comes after it.
+void DXContext::ReserveAddresses(u32 gib)
+{
+  constexpr u64 GIB = u64{1} << 30;
+  D3D12_FEATURE_DATA_GPU_VIRTUAL_ADDRESS_SUPPORT support = {};
+  m_device->CheckFeatureSupport(D3D12_FEATURE_GPU_VIRTUAL_ADDRESS_SUPPORT, &support,
+                                sizeof(support));
+  D3D12_FEATURE_DATA_D3D12_OPTIONS options = {};
+  m_device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &options, sizeof(options));
+  LARGE_INTEGER counter;
+  QueryPerformanceCounter(&counter);
+  // Steps of a quarter of a GiB, more than a game uses in buffers and textures at the start
+  u64 random = static_cast<u64>(counter.QuadPart) * 0x9e3779b97f4a7c15ull;
+  random ^= random >> 32;
+  u64 size = (1 + random % (u64{gib} * 4)) * (GIB / 4);
+
+  D3D12_RESOURCE_DESC desc = {};
+  desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+  desc.Height = 1;
+  desc.DepthOrArraySize = 1;
+  desc.MipLevels = 1;
+  desc.SampleDesc.Count = 1;
+  desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+  HRESULT hr = E_FAIL;
+  for (; size >= GIB / 4; size /= 2)
+  {
+    desc.Width = size;
+    hr = m_device->CreateReservedResource(&desc, D3D12_RESOURCE_STATE_COMMON, nullptr,
+                                          IID_PPV_ARGS(&m_address_range));
+    if (SUCCEEDED(hr))
+      break;
+  }
+  NOTICE_LOG_FMT(VIDEO,
+                 "Address range of {} MiB at {:#x}: {}, {} bits per resource, {} per process, "
+                 "tiled resources tier {}",
+                 size >> 20, SUCCEEDED(hr) ? m_address_range->GetGPUVirtualAddress() : 0,
+                 DX12HRWrap(hr), support.MaxGPUVirtualAddressBitsPerResource,
+                 support.MaxGPUVirtualAddressBitsPerProcess,
+                 static_cast<int>(options.TiledResourcesTier));
 }
 
 void DXContext::UpdateMemoryUsage()

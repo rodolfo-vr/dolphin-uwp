@@ -173,6 +173,7 @@ private:
   void MoveToNextCommandList();
   void UpdateMemoryUsage();
   void MoveAddresses();
+  void ReserveAddresses(u32 gib);
   void DestroyPendingResources(CommandListResources& cmdlist);
 
   ComPtr<IDXGIFactory> m_dxgi_factory;
@@ -183,6 +184,7 @@ private:
   ComPtr<ID3D12Debug> m_debug_interface;
   ComPtr<ID3D12Device> m_device;
   ComPtr<ID3D12Resource> m_address_spacer;
+  ComPtr<ID3D12Resource> m_address_range;
   ComPtr<ID3D12CommandQueue> m_command_queue;
 
   ComPtr<ID3D12Fence> m_fence = nullptr;
