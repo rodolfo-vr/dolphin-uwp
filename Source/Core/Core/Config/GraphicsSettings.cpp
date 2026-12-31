@@ -221,6 +221,8 @@ const Info<bool> GFX_HACK_XBOX_UPLOAD_SLICES{{System::GFX, "Hacks", "XboxUploadS
 const Info<int> GFX_HACK_XBOX_KEEP_RESOURCES{{System::GFX, "Hacks", "XboxKeepResources"}, 0};
 // Bits: 1 color targets without compression data, 2 clear the EFB before a state is drawn into it
 const Info<int> GFX_HACK_XBOX_PLAIN_TARGETS{{System::GFX, "Hacks", "XboxPlainTargets"}, 0};
+// A full clear of the EFB is left out when the EFB still holds the same clear
+const Info<bool> GFX_HACK_XBOX_SKIP_CLEARS{{System::GFX, "Hacks", "XboxSkipClears"}, true};
 // Seconds a game has to run before a state is loaded, for games that hang the GPU when it is
 // loaded right after the start. An earlier request is kept until then.
 const Info<int> GFX_HACK_XBOX_STATE_DELAY{{System::GFX, "Hacks", "XboxStateDelay"}, 0};

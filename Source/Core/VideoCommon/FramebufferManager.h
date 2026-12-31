@@ -112,6 +112,9 @@ public:
   void ClearEFB(const MathUtil::Rectangle<int>& rc, bool clear_color, bool clear_alpha,
                 bool clear_z, u32 color, u32 z, PixelFormat pixel_format);
 
+  // The game has drawn something, the EFB no longer holds only its last clear.
+  void OnEFBDrawn() { m_last_clear.reset(); }
+
   AbstractPipeline* GetClearPipeline(bool clear_color, bool clear_alpha, bool clear_z) const;
 
   // Reads a framebuffer value back from the GPU. This may block if the cache is not current.
@@ -196,6 +199,15 @@ protected:
 
   float m_efb_scale = 1.0f;
   PixelFormat m_prev_efb_format;
+
+  // The last clear of color, alpha and depth, as long as nothing else was written to the EFB
+  struct FullClear
+  {
+    MathUtil::Rectangle<int> rect;
+    u32 color;
+    u32 z;
+  };
+  std::optional<FullClear> m_last_clear;
 
   std::unique_ptr<AbstractTexture> m_efb_color_texture;
   std::unique_ptr<AbstractTexture> m_efb_convert_color_texture;

@@ -290,8 +290,7 @@ bool FramebufferManager::CreateEFBFramebuffer(int efb_scale)
   }
 
   // Clear the renderable textures out.
-  g_gfx->SetAndClearFramebuffer(m_efb_convert_framebuffer.get(), {{0.0f, 0.0f, 0.0f, 0.0f}},
-                                g_backend_info.bSupportsReversedDepthRange ? 1.0f : 0.0f);
+  m_last_clear.reset();
   g_gfx->SetAndClearFramebuffer(m_efb_framebuffer.get(), {{0.0f, 0.0f, 0.0f, 0.0f}},
                                 g_backend_info.bSupportsReversedDepthRange ? 1.0f : 0.0f);
 
@@ -387,10 +386,7 @@ bool FramebufferManager::ReinterpretPixelData(EFBReinterpretType convtype)
   if (!m_format_conversion_pipelines[static_cast<u32>(convtype)])
     return false;
 
-  // Luigi's Mansion changes the format several times before its first draw, and in about one start
-  // of twelve the GPU of the Xbox One S hangs in one of these passes. There is nothing to convert yet.
-  if (!g_vertex_manager->HasDrawn())
-    return true;
+  m_last_clear.reset();
 
   // Draw to the secondary framebuffer.
   // We don't discard here because discarding the framebuffer also throws away the depth
@@ -886,7 +882,22 @@ void FramebufferManager::ClearEFB(const MathUtil::Rectangle<int>& rc, bool color
     color &= 0x00FFFFFF;
   }
 
+  // Luigi's Mansion copies and clears an empty EFB five times while it starts, and in about one
+  // start of twelve the GPU of the Xbox One S hangs in that sequence. The same clear once more
+  // changes nothing, so it is left out.
+  const bool clears_all = color_enable && alpha_enable && z_enable;
+  if (clears_all && m_last_clear && m_last_clear->rect == target_rc &&
+      m_last_clear->color == color && m_last_clear->z == z &&
+      Config::Get(Config::GFX_HACK_XBOX_SKIP_CLEARS))
+  {
+    return;
+  }
+
   g_gfx->ClearRegion(target_rc, color_enable, alpha_enable, z_enable, color, z);
+  if (clears_all)
+    m_last_clear = FullClear{target_rc, color, z};
+  else
+    m_last_clear.reset();
 }
 
 bool FramebufferManager::CompileClearPipelines()
@@ -1033,6 +1044,8 @@ void FramebufferManager::FlushEFBPokes()
 void FramebufferManager::DrawPokeVertices(const EFBPokeVertex* vertices, u32 vertex_count,
                                           const AbstractPipeline* pipeline)
 {
+  m_last_clear.reset();
+
   // Copy to vertex buffer.
   g_gfx->BeginUtilityDrawing();
   u32 base_vertex, base_index;
@@ -1145,6 +1158,7 @@ void FramebufferManager::DoLoadState(PointerWrap& p)
 {
   // Invalidate any peek cache tiles.
   InvalidatePeekCache(true);
+  m_last_clear.reset();
 
   // Deserialize the color and depth textures. This could fail.
   auto color_tex = g_texture_cache->DeserializeTexture(p);
