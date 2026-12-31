@@ -148,7 +148,11 @@ std::unique_ptr<DXTexture> DXTexture::Create(const TextureConfig& config, std::s
   if (!tex->CreateSRVDescriptor() || (config.IsComputeImage() && !tex->CreateUAVDescriptor()))
     return nullptr;
   if (config.IsRenderTarget() && Config::Get(Config::GFX_HACK_XBOX_INIT_TARGETS))
+  {
     tex->ClearNewTarget();
+    if (Gfx* const gfx = Gfx::GetInstance())
+      gfx->FinishSingleStep();
+  }
 
   return tex;
 }

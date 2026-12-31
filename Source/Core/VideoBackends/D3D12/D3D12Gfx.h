@@ -81,6 +81,10 @@ public:
   // next render. Use when you want to kick the current buffer to make room for new data.
   void ExecuteCommandList(bool wait_for_completion);
 
+  // In the first pictures: sends what is recorded and waits for it, so that the GPU works on one
+  // clear or full-screen pass at a time.
+  void FinishSingleStep();
+
   // The vertices of the next draws are already in the order of the indices.
   void SetDrawWithoutIndices(bool without) { m_draw_without_indices = without; }
 
@@ -109,6 +113,7 @@ protected:
 
 private:
   void TraceDraw(const char* what, u32 first, u32 count, u32 base);
+  u32 m_presented_frames = 0;
   void SaveDrawState(u32 first, u32 count, u32 base);
   // Dirty bits
   enum DirtyStates

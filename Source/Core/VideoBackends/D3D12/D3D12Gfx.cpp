@@ -154,6 +154,7 @@ void Gfx::ClearRegion(const MathUtil::Rectangle<int>& target_rc, bool color_enab
       d3d_frame_buffer->ClearDepth(clear_depth, &d3d_clear_rc);
       z_enable = false;
     }
+    FinishSingleStep();
   }
 
   // Anything left over, fall back to clear triangle.
@@ -426,6 +427,8 @@ void Gfx::Draw(u32 base_vertex, u32 num_vertices)
   TraceDraw("draw", base_vertex, num_vertices, 0);
   g_dx_context->GetCommandList()->DrawInstanced(num_vertices, 1, base_vertex, 0);
   g_dx_context->GetBreadcrumbs().End(g_dx_context->GetCommandList());
+  if (m_current_pipeline->m_config.usage == AbstractPipelineUsage::Utility)
+    FinishSingleStep();
   if (m_canary.IsActive())
   {
     m_canary.Note(fmt::format("draw first {} count {}", base_vertex, num_vertices));
@@ -557,6 +560,7 @@ void Gfx::CheckForSwapChainChanges()
 void Gfx::PresentBackbuffer()
 {
   m_current_framebuffer = nullptr;
+  ++m_presented_frames;
 
   m_swap_chain->GetCurrentTexture()->TransitionToState(D3D12_RESOURCE_STATE_PRESENT);
   ExecuteCommandList(false);
@@ -605,6 +609,18 @@ void Gfx::OnConfigChanged(u32 bits)
   // If the host config changed (e.g. bbox/per-pixel-shading), recreate the root signature.
   if (bits & CONFIG_CHANGE_BIT_HOST_CONFIG)
     g_dx_context->RecreateGXRootSignature();
+}
+
+// Luigi's Mansion hung in about one start of twelve while the GPU worked on the first command list
+// with new render targets, each time at another command of it.
+void Gfx::FinishSingleStep()
+{
+  if (m_presented_frames >= static_cast<u32>(Config::Get(Config::GFX_HACK_XBOX_SINGLE_STEPS)) ||
+      !g_vertex_manager || !g_perf_query)
+  {
+    return;
+  }
+  ExecuteCommandList(true);
 }
 
 void Gfx::ExecuteCommandList(bool wait_for_completion)
