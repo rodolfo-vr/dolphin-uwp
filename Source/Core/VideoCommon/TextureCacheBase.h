@@ -529,6 +529,7 @@ private:
 
   TexPool m_texture_pool;
   u64 m_last_entry_id = 0;
+  u32 m_noted_xfb_copies = 0;
 
   // Backup configuration values
   struct BackupConfig

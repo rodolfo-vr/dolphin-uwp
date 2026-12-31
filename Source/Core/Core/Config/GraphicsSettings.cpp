@@ -222,7 +222,9 @@ const Info<int> GFX_HACK_XBOX_KEEP_RESOURCES{{System::GFX, "Hacks", "XboxKeepRes
 // Bits: 1 color targets without compression data, 2 clear the EFB before a state is drawn into it
 const Info<int> GFX_HACK_XBOX_PLAIN_TARGETS{{System::GFX, "Hacks", "XboxPlainTargets"}, 0};
 // D3D12: in this many pictures after the start every clear and full-screen pass is sent alone
-const Info<int> GFX_HACK_XBOX_SINGLE_STEPS{{System::GFX, "Hacks", "XboxSingleSteps"}, 30};
+const Info<int> GFX_HACK_XBOX_SINGLE_STEPS{{System::GFX, "Hacks", "XboxSingleSteps"}, 0};
+// A picture that is known to be black is cleared instead of copied from the EFB
+const Info<bool> GFX_HACK_XBOX_BLACK_COPIES{{System::GFX, "Hacks", "XboxBlackCopies"}, true};
 // A full clear of the EFB is left out when the EFB still holds the same clear
 const Info<bool> GFX_HACK_XBOX_SKIP_CLEARS{{System::GFX, "Hacks", "XboxSkipClears"}, true};
 // Seconds a game has to run before a state is loaded, for games that hang the GPU when it is

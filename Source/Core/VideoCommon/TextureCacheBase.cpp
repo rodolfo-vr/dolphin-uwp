@@ -2772,6 +2772,39 @@ void TextureCacheBase::CopyEFBToCacheEntry(RcTcacheEntry& entry, bool is_depth_c
   const auto scaled_src_rect = g_framebuffer_manager->ConvertEFBRectangle(src_rect);
   const auto framebuffer_rect = g_gfx->ConvertFramebufferRectangle(
       scaled_src_rect, g_framebuffer_manager->GetEFBFramebuffer());
+
+  // Black stays black with every copy filter and gamma, so a picture that is known to be black needs
+  // no copy. Luigi's Mansion makes five of them while it starts, before it draws anything, and the
+  // GPU of the Xbox One S hung there in 9 of 159 starts. No other game did that in 1339 starts.
+  if (dst_format == EFBCopyFormat::XFB && !is_depth_copy)
+  {
+    // The filter reads one line above and below.
+    const int line = static_cast<int>(std::ceil(g_framebuffer_manager->EFBToScaledYf(1.0f)));
+    auto read_rect = framebuffer_rect;
+    read_rect.top -= line;
+    read_rect.bottom += line;
+    const int efb_width = static_cast<int>(g_framebuffer_manager->GetEFBWidth());
+    const int efb_height = static_cast<int>(g_framebuffer_manager->GetEFBHeight());
+    read_rect.ClampUL(0, 0, efb_width, efb_height);
+    const bool black = g_framebuffer_manager->IsEFBBlack(read_rect);
+    if (m_noted_xfb_copies < 8)
+    {
+      ++m_noted_xfb_copies;
+      NOTICE_LOG_FMT(VIDEO, "XFB copy {}: {}x{}, known to be black: {}", m_noted_xfb_copies,
+                     framebuffer_rect.GetWidth(), framebuffer_rect.GetHeight(), black);
+    }
+    if (black && Config::Get(Config::GFX_HACK_XBOX_BLACK_COPIES))
+    {
+      g_gfx->BeginUtilityDrawing();
+      g_gfx->SetAndClearFramebuffer(entry->framebuffer.get(), {{0.0f, 0.0f, 0.0f, 1.0f}});
+      g_gfx->EndUtilityDrawing();
+      // Direct3D 12 changes the state when the texture is read.
+      if (g_backend_info.api_type != APIType::D3D)
+        entry->texture->FinishedRendering();
+      return;
+    }
+  }
+
   AbstractTexture* src_texture =
       is_depth_copy ? g_framebuffer_manager->ResolveEFBDepthTexture(framebuffer_rect) :
                       g_framebuffer_manager->ResolveEFBColorTexture(framebuffer_rect);

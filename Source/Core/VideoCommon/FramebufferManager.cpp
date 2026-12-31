@@ -291,6 +291,7 @@ bool FramebufferManager::CreateEFBFramebuffer(int efb_scale)
 
   // Clear the renderable textures out.
   m_last_clear.reset();
+  m_black_rect = m_efb_framebuffer->GetRect();
   g_gfx->SetAndClearFramebuffer(m_efb_framebuffer.get(), {{0.0f, 0.0f, 0.0f, 0.0f}},
                                 g_backend_info.bSupportsReversedDepthRange ? 1.0f : 0.0f);
 
@@ -386,7 +387,7 @@ bool FramebufferManager::ReinterpretPixelData(EFBReinterpretType convtype)
   if (!m_format_conversion_pipelines[static_cast<u32>(convtype)])
     return false;
 
-  m_last_clear.reset();
+  OnEFBDrawn();
 
   // Draw to the secondary framebuffer.
   // We don't discard here because discarding the framebuffer also throws away the depth
@@ -858,6 +859,12 @@ void FramebufferManager::PopulateEFBCache(bool depth, u32 tile_index, bool async
   data.tiles[tile_index].present = true;
 }
 
+bool FramebufferManager::IsEFBBlack(const MathUtil::Rectangle<int>& rect) const
+{
+  return m_black_rect && rect.left >= m_black_rect->left && rect.top >= m_black_rect->top &&
+         rect.right <= m_black_rect->right && rect.bottom <= m_black_rect->bottom;
+}
+
 void FramebufferManager::ClearEFB(const MathUtil::Rectangle<int>& rc, bool color_enable,
                                   bool alpha_enable, bool z_enable, u32 color, u32 z,
                                   PixelFormat pixel_format)
@@ -880,6 +887,14 @@ void FramebufferManager::ClearEFB(const MathUtil::Rectangle<int>& rc, bool color
     // Force alpha writes, and clear the alpha channel.
     alpha_enable = true;
     color &= 0x00FFFFFF;
+  }
+
+  if (color_enable)
+  {
+    if ((color & 0x00FFFFFF) != 0)
+      m_black_rect.reset();
+    else if (!IsEFBBlack(target_rc))
+      m_black_rect = target_rc;
   }
 
   // Luigi's Mansion copies and clears an empty EFB five times while it starts, and in about one
@@ -1044,7 +1059,7 @@ void FramebufferManager::FlushEFBPokes()
 void FramebufferManager::DrawPokeVertices(const EFBPokeVertex* vertices, u32 vertex_count,
                                           const AbstractPipeline* pipeline)
 {
-  m_last_clear.reset();
+  OnEFBDrawn();
 
   // Copy to vertex buffer.
   g_gfx->BeginUtilityDrawing();
@@ -1158,7 +1173,7 @@ void FramebufferManager::DoLoadState(PointerWrap& p)
 {
   // Invalidate any peek cache tiles.
   InvalidatePeekCache(true);
-  m_last_clear.reset();
+  OnEFBDrawn();
 
   // Deserialize the color and depth textures. This could fail.
   auto color_tex = g_texture_cache->DeserializeTexture(p);

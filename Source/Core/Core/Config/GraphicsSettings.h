@@ -188,6 +188,7 @@ extern const Info<int> GFX_HACK_XBOX_KEEP_RESOURCES;
 extern const Info<int> GFX_HACK_XBOX_PLAIN_TARGETS;
 extern const Info<bool> GFX_HACK_XBOX_SKIP_CLEARS;
 extern const Info<int> GFX_HACK_XBOX_SINGLE_STEPS;
+extern const Info<bool> GFX_HACK_XBOX_BLACK_COPIES;
 extern const Info<int> GFX_HACK_XBOX_STATE_DELAY;
 extern const Info<int> GFX_HACK_XBOX_DRAW_MODE;
 extern const Info<int> GFX_HACK_XBOX_NEW_ADDRESSES;

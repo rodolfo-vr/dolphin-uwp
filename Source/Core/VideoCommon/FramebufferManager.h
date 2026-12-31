@@ -113,7 +113,14 @@ public:
                 bool clear_z, u32 color, u32 z, PixelFormat pixel_format);
 
   // The game has drawn something, the EFB no longer holds only its last clear.
-  void OnEFBDrawn() { m_last_clear.reset(); }
+  void OnEFBDrawn()
+  {
+    m_last_clear.reset();
+    m_black_rect.reset();
+  }
+
+  // Whether nothing but black was written to this part of the EFB (scaled coordinates)
+  bool IsEFBBlack(const MathUtil::Rectangle<int>& rect) const;
 
   AbstractPipeline* GetClearPipeline(bool clear_color, bool clear_alpha, bool clear_z) const;
 
@@ -208,6 +215,7 @@ protected:
     u32 z;
   };
   std::optional<FullClear> m_last_clear;
+  std::optional<MathUtil::Rectangle<int>> m_black_rect;
 
   std::unique_ptr<AbstractTexture> m_efb_color_texture;
   std::unique_ptr<AbstractTexture> m_efb_convert_color_texture;
